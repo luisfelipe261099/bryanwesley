@@ -162,34 +162,52 @@ export const brl = (cents: number) =>
   (cents / 100).toFixed(2).replace(".", ",");
 
 
+export type TipoMovimento = "PAGAMENTO" | "GUARDAR" | "RETIRAR";
+
 /**
- * Quanto cada barbeiro tem a receber agora: todas as comissões lançadas
- * menos tudo o que já foi pago. Não depende do mês: o que ficou de um mês
- * para o outro continua no saldo, e pagar a mais aparece como negativo
- * (adiantamento).
+ * A conta de um barbeiro a partir das comissões e dos movimentos:
+ * a receber = comissões − pago direto − guardado no cofrinho;
+ * cofrinho = guardado − retirado; recebido = pago direto + retirado.
+ */
+function contaDoBarbeiro(ganhoCents: number, mov: Partial<Record<TipoMovimento, number>>) {
+  const pago = mov.PAGAMENTO ?? 0;
+  const guardado = mov.GUARDAR ?? 0;
+  const retirado = mov.RETIRAR ?? 0;
+  return {
+    ganhoCents,
+    /** Tudo o que já foi entregue a ele: pago direto + pago do cofrinho. */
+    pagoCents: pago + retirado,
+    /** Só o pago direto: é o que entra na conta do "a receber". */
+    pagoDiretoCents: pago,
+    guardadoCents: guardado,
+    saldoCents: ganhoCents - pago - guardado,
+    cofrinhoCents: guardado - retirado,
+  };
+}
+
+/**
+ * Quanto cada barbeiro tem a receber agora e quanto tem no cofrinho. Não
+ * depende do mês: o que ficou de um mês para o outro continua no saldo,
+ * e pagar a mais aparece como negativo (adiantamento).
  */
 export async function saldosDosBarbeiros() {
-  const [comissoes, pagos, ultimos] = await Promise.all([
+  const [comissoes, movimentos, ultimos] = await Promise.all([
     db
       .select({ barberId: appointmentCommissions.barberId, cents: sql<string>`sum(${appointmentCommissions.barberCents})` })
       .from(appointmentCommissions)
       .groupBy(appointmentCommissions.barberId),
     db
-      .select({ barberId: barberPayouts.barberId, cents: sql<string>`sum(${barberPayouts.amountCents})` })
+      .select({ barberId: barberPayouts.barberId, tipo: barberPayouts.tipo, cents: sql<string>`sum(${barberPayouts.amountCents})` })
       .from(barberPayouts)
-      .groupBy(barberPayouts.barberId),
+      .groupBy(barberPayouts.barberId, barberPayouts.tipo),
     db.select().from(barberPayouts).orderBy(desc(barberPayouts.paidAt), desc(barberPayouts.id)).limit(30),
   ]);
   const ganho = new Map(comissoes.map((c) => [c.barberId, Number(c.cents ?? 0)]));
-  const pago = new Map(pagos.map((p) => [p.barberId, Number(p.cents ?? 0)]));
-  const ids = new Set([...ganho.keys(), ...pago.keys()]);
+  const mov = new Map<number, Partial<Record<TipoMovimento, number>>>();
+  for (const m of movimentos) mov.set(m.barberId, { ...mov.get(m.barberId), [m.tipo]: Number(m.cents ?? 0) });
+  const ids = new Set([...ganho.keys(), ...mov.keys()]);
   return {
-    saldos: Array.from(ids).map((barberId) => ({
-      barberId,
-      ganhoCents: ganho.get(barberId) ?? 0,
-      pagoCents: pago.get(barberId) ?? 0,
-      saldoCents: (ganho.get(barberId) ?? 0) - (pago.get(barberId) ?? 0),
-    })),
+    saldos: Array.from(ids).map((barberId) => ({ barberId, ...contaDoBarbeiro(ganho.get(barberId) ?? 0, mov.get(barberId) ?? {}) })),
     historico: ultimos,
   };
 }
@@ -208,25 +226,26 @@ export async function extratoDoBarbeiro(barberId: number) {
 }
 
 
-/** O "a receber" de um barbeiro, para a tela dele: o mesmo saldo do acerto. */
+/** O "a receber" e o cofrinho de um barbeiro, para a tela dele. */
 export async function saldoDoBarbeiro(barberId: number) {
-  const [[ganho], [pago], ultimos] = await Promise.all([
+  const [[ganho], movimentos, ultimos] = await Promise.all([
     db
       .select({ cents: sql<string>`coalesce(sum(${appointmentCommissions.barberCents}), 0)` })
       .from(appointmentCommissions)
       .where(eq(appointmentCommissions.barberId, barberId)),
     db
-      .select({ cents: sql<string>`coalesce(sum(${barberPayouts.amountCents}), 0)` })
+      .select({ tipo: barberPayouts.tipo, cents: sql<string>`sum(${barberPayouts.amountCents})` })
       .from(barberPayouts)
-      .where(eq(barberPayouts.barberId, barberId)),
+      .where(eq(barberPayouts.barberId, barberId))
+      .groupBy(barberPayouts.tipo),
     db
       .select()
       .from(barberPayouts)
       .where(eq(barberPayouts.barberId, barberId))
       .orderBy(desc(barberPayouts.paidAt), desc(barberPayouts.id))
-      .limit(5),
+      .limit(8),
   ]);
-  const ganhoCents = Number(ganho?.cents ?? 0);
-  const pagoCents = Number(pago?.cents ?? 0);
-  return { ganhoCents, pagoCents, saldoCents: ganhoCents - pagoCents, ultimos };
+  const mov: Partial<Record<TipoMovimento, number>> = {};
+  for (const m of movimentos) mov[m.tipo] = Number(m.cents ?? 0);
+  return { ...contaDoBarbeiro(Number(ganho?.cents ?? 0), mov), ultimos };
 }

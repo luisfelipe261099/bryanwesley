@@ -6,6 +6,7 @@ import {
   Coffee,
   Star,
   Target,
+  PiggyBank,
   Wallet,
   Users,
   CalendarPlus,
@@ -249,37 +250,54 @@ export default async function BarbeiroPanel({
                 Gerou {formatBRL(mes.baseCents)} em serviços em{" "}
                 {mes.atendimentos} atendimento(s).
               </p>
-              <div className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-400/[0.07] p-3.5">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="label text-emerald-200">
+              <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+                <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/[0.07] p-3.5">
+                  <span className="label flex items-center gap-1.5 text-emerald-200">
+                    <Wallet className="h-3.5 w-3.5" />
                     {acerto.saldoCents >= 0 ? "A receber" : "Recebido adiantado"}
                   </span>
-                  <span className="font-display text-2xl text-white">
-                    {formatBRL(Math.abs(acerto.saldoCents))}
-                  </span>
-                </div>
-                {acerto.pagoCents > 0 && (
-                  <>
-                    <p className="mt-1 text-xs text-steel-300">
-                      Comissão {formatBRL(acerto.ganhoCents)} − já recebido {formatBRL(acerto.pagoCents)}
+                  <p className="mt-1.5 font-display text-2xl text-white">{formatBRL(Math.abs(acerto.saldoCents))}</p>
+                  {(acerto.pagoDiretoCents > 0 || acerto.guardadoCents > 0) && (
+                    <p className="mt-1 text-[11px] leading-snug text-steel-300">
+                      Comissão {formatBRL(acerto.ganhoCents)}
+                      {acerto.pagoDiretoCents > 0 && <> − recebido {formatBRL(acerto.pagoDiretoCents)}</>}
+                      {acerto.guardadoCents > 0 && <> − guardado {formatBRL(acerto.guardadoCents)}</>}
                     </p>
-                    <ul className="mt-2 space-y-1 border-t border-white/8 pt-2">
-                      {acerto.ultimos.map((v) => {
-                        const p = utcToShopParts(v.paidAt);
-                        return (
-                          <li key={v.id} className="flex justify-between gap-3 text-xs text-steel-300">
-                            <span className="min-w-0 truncate">
-                              {String(p.day).padStart(2, "0")}/{String(p.month).padStart(2, "0")}
-                              {v.note ? ` · ${v.note}` : " · pagamento"}
-                            </span>
-                            <span className="flex-none tabular-nums text-white">− {formatBRL(v.amountCents)}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </>
-                )}
+                  )}
+                </div>
+                {/* Pedido do Bryan: o cofrinho. Parte do acerto fica guardada
+                    na barbearia e o barbeiro vê quanto tem lá. */}
+                <div className="rounded-xl border border-pink-300/30 bg-pink-300/[0.07] p-3.5">
+                  <span className="label flex items-center gap-1.5 text-pink-200">
+                    <PiggyBank className="h-3.5 w-3.5" />
+                    Cofrinho
+                  </span>
+                  <p className="mt-1.5 font-display text-2xl text-white">{formatBRL(acerto.cofrinhoCents)}</p>
+                  <p className="mt-1 text-[11px] leading-snug text-steel-300">
+                    {acerto.cofrinhoCents > 0 ? "Guardado na barbearia. Peça quando quiser." : "Nada guardado ainda."}
+                  </p>
+                </div>
               </div>
+              {acerto.ultimos.length > 0 && (
+                <ul className="mt-2.5 space-y-1 rounded-xl border border-white/8 px-3.5 py-2.5">
+                  {acerto.ultimos.map((v) => {
+                    const p = utcToShopParts(v.paidAt);
+                    const dia = `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}`;
+                    const oque = v.tipo === "GUARDAR" ? "guardado no cofrinho" : v.tipo === "RETIRAR" ? "pago do cofrinho" : "pago";
+                    return (
+                      <li key={v.id} className="flex justify-between gap-3 text-xs text-steel-300">
+                        <span className="min-w-0 truncate">
+                          {dia} · {oque}
+                          {v.note ? ` · ${v.note}` : ""}
+                        </span>
+                        <span className={`flex-none tabular-nums ${v.tipo === "PAGAMENTO" ? "text-white" : "text-pink-100"}`}>
+                          {v.tipo === "GUARDAR" ? "+" : "−"} {formatBRL(v.amountCents)}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
           </Reveal>
 

@@ -38,8 +38,13 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
   const { linhas, pagamentos } = await extratoDoBarbeiro(id);
 
   const total = soma(linhas);
-  const pago = pagamentos.reduce((t, p) => t + p.amountCents, 0);
+  const somaTipo = (t: string) => pagamentos.filter((p) => p.tipo === t).reduce((x, p) => x + p.amountCents, 0);
+  const pagoDireto = somaTipo("PAGAMENTO");
+  const guardado = somaTipo("GUARDAR");
+  const retirado = somaTipo("RETIRAR");
+  const pago = pagoDireto + guardado;
   const saldo = total.comissao - pago;
+  const cofrinho = guardado - retirado;
   const avulso = soma(linhas.filter((l) => l.origem === "Avulso"));
   const plano = soma(linhas.filter((l) => l.origem === "Plano"));
   const porPct = Array.from(new Set(linhas.map((l) => l.barberPct)))
@@ -86,7 +91,8 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
               ["Atendimentos", String(total.n)],
               ["Valor gerado (base da comissão)", formatBRL(total.base)],
               ["Comissão total", formatBRL(total.comissao)],
-              ["Já pago", `− ${formatBRL(pago)}`],
+              ["Já pago", `− ${formatBRL(pagoDireto)}`],
+              ["Guardado no cofrinho", `− ${formatBRL(guardado)}`],
             ].map(([k, v]) => (
               <tr key={k}>
                 <td className={td}>{k}</td>
@@ -98,6 +104,17 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
                 {saldo >= 0 ? "A receber" : "Pago adiantado"}
               </td>
               <td className={`px-2 py-2 text-lg font-bold text-slate-900 ${num}`}>{formatBRL(Math.abs(saldo))}</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <table className="mt-2 w-full border-collapse">
+          <tbody>
+            <tr>
+              <td className={td}>Cofrinho (guardado − pago do cofrinho)</td>
+              <td className={`${td} ${num} font-medium`}>
+                {formatBRL(guardado)} − {formatBRL(retirado)} = <b>{formatBRL(cofrinho)}</b>
+              </td>
             </tr>
           </tbody>
         </table>
@@ -203,7 +220,7 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
         )}
 
         {/* Pagamentos */}
-        <h2 className="mt-6 text-sm font-bold uppercase tracking-wide text-slate-900">Pagamentos feitos</h2>
+        <h2 className="mt-6 text-sm font-bold uppercase tracking-wide text-slate-900">Pagamentos e cofrinho</h2>
         {pagamentos.length === 0 ? (
           <p className="mt-2 text-slate-500">Nenhum pagamento registrado ainda.</p>
         ) : (
@@ -212,7 +229,10 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
               {pagamentos.map((p) => (
                 <tr key={p.id}>
                   <td className={`${td} whitespace-nowrap`}>{dataHora(p.paidAt)}</td>
-                  <td className={`${td} text-slate-500`}>{p.note ?? ""}</td>
+                  <td className={td}>
+                    {p.tipo === "GUARDAR" ? "Guardado no cofrinho" : p.tipo === "RETIRAR" ? "Pago do cofrinho" : "Pago"}
+                    {p.note && <span className="block text-[11px] text-slate-500">{p.note}</span>}
+                  </td>
                   <td className={`${td} ${num}`}>{formatBRL(p.amountCents)}</td>
                 </tr>
               ))}
@@ -222,7 +242,8 @@ export default async function ExtratoBarbeiro({ params }: { params: { id: string
 
         <div className="mt-6 flex justify-between border-t-2 border-slate-800 pt-3 text-base font-bold text-slate-900">
           <span>
-            Comissão {formatBRL(total.comissao)} − pago {formatBRL(pago)}
+            Comissão {formatBRL(total.comissao)} − pago {formatBRL(pagoDireto)}
+            {guardado > 0 && <> − guardado {formatBRL(guardado)}</>}
           </span>
           <span>
             {saldo >= 0 ? "A receber" : "Adiantado"} {formatBRL(Math.abs(saldo))}

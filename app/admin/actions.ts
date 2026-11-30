@@ -2269,24 +2269,48 @@ export async function registrarPagamentoBarbeiro(input: {
   barberId: number;
   valorCents: number;
   obs?: string;
+  /** PAGAMENTO (padrão), GUARDAR no cofrinho ou RETIRAR do cofrinho. */
+  tipo?: "PAGAMENTO" | "GUARDAR" | "RETIRAR";
 }): Promise<Result> {
   try {
     const session = await admin();
+    const tipo = input.tipo ?? "PAGAMENTO";
+    if (!["PAGAMENTO", "GUARDAR", "RETIRAR"].includes(tipo)) return { ok: false, error: "Escolha o que fazer." };
     const valor = Math.round(Number(input.valorCents));
     if (!Number.isFinite(valor) || valor <= 0 || valor > 100_000_00) {
-      return { ok: false, error: "Informe o valor pago (até R$ 100.000)." };
+      return { ok: false, error: "Informe o valor (até R$ 100.000)." };
     }
     const barber = await db.query.barbers.findFirst({ where: eq(barbers.id, input.barberId) });
     if (!barber) return { ok: false, error: "Barbeiro não encontrado." };
+    // Guardar sai do "a receber" e retirar sai do cofrinho: nenhum dos
+    // dois pode passar do que existe (pagar direto pode, vira adiantamento).
+    if (tipo !== "PAGAMENTO") {
+      const { saldoDoBarbeiro } = await import("@/lib/reports");
+      const conta = await saldoDoBarbeiro(barber.id);
+      if (tipo === "GUARDAR" && valor > conta.saldoCents) {
+        return { ok: false, error: `Só dá para guardar o que ele tem a receber (${formatBRL(Math.max(0, conta.saldoCents))}).` };
+      }
+      if (tipo === "RETIRAR" && valor > conta.cofrinhoCents) {
+        return { ok: false, error: `O cofrinho dele tem ${formatBRL(conta.cofrinhoCents)}.` };
+      }
+    }
     await db.insert(barberPayouts).values({
       barberId: barber.id,
       amountCents: valor,
+      tipo,
       note: (input.obs ?? "").trim().slice(0, 160) || null,
       paidAt: new Date(),
       createdBy: session.id,
     });
     revalidatePath("/admin/relatorios");
-    return { ok: true, message: `Pagamento de ${formatBRL(valor)} para ${barber.shortName} registrado.` };
+    revalidatePath("/barbeiro");
+    const feito =
+      tipo === "GUARDAR"
+        ? `${formatBRL(valor)} guardados no cofrinho de ${barber.shortName}.`
+        : tipo === "RETIRAR"
+          ? `${formatBRL(valor)} pagos do cofrinho de ${barber.shortName}.`
+          : `Pagamento de ${formatBRL(valor)} para ${barber.shortName} registrado.`;
+    return { ok: true, message: feito };
   } catch (e) {
     return fail(e);
   }
@@ -2296,10 +2320,21 @@ export async function registrarPagamentoBarbeiro(input: {
 export async function desfazerPagamentoBarbeiro(id: number): Promise<Result> {
   try {
     await admin();
+    const mov = await db.query.barberPayouts.findFirst({ where: eq(barberPayouts.id, id) });
+    if (!mov) return { ok: false, error: "Esse lançamento já tinha saído." };
+    // Desfazer um "guardar" já gasto deixaria o cofrinho negativo.
+    if (mov.tipo === "GUARDAR") {
+      const { saldoDoBarbeiro } = await import("@/lib/reports");
+      const conta = await saldoDoBarbeiro(mov.barberId);
+      if (conta.cofrinhoCents - mov.amountCents < 0) {
+        return { ok: false, error: "Parte desse valor já foi paga do cofrinho. Desfaça antes o pagamento do cofrinho." };
+      }
+    }
     const [r] = await db.delete(barberPayouts).where(eq(barberPayouts.id, id));
-    if (r.affectedRows === 0) return { ok: false, error: "Esse pagamento já tinha saído." };
+    if (r.affectedRows === 0) return { ok: false, error: "Esse lançamento já tinha saído." };
     revalidatePath("/admin/relatorios");
-    return { ok: true, message: "Pagamento desfeito." };
+    revalidatePath("/barbeiro");
+    return { ok: true, message: "Lançamento desfeito." };
   } catch (e) {
     return fail(e);
   }

@@ -387,6 +387,9 @@ export const barberPayouts = mysqlTable(
       .notNull()
       .references(() => barbers.id, { onDelete: "cascade" }),
     amountCents: int("amount_cents").notNull(),
+    // PAGAMENTO: pago direto. GUARDAR: saiu do "a receber" e ficou no
+    // cofrinho do barbeiro, na barbearia. RETIRAR: pago do cofrinho.
+    tipo: mysqlEnum("tipo", ["PAGAMENTO", "GUARDAR", "RETIRAR"]).notNull().default("PAGAMENTO"),
     note: varchar("note", { length: 160 }),
     paidAt: tsNow("paid_at"),
     createdBy: int("created_by"),

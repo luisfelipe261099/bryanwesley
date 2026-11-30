@@ -39,7 +39,7 @@ export default async function AdminRelatorios({
   const nomeDe = (id: number) => equipe.find((b) => b.id === id)?.user.name ?? "Barbeiro";
   // Quem está na equipe aparece mesmo zerado; quem saiu, só com saldo.
   const saldos = equipe
-    .filter((b) => b.active || acerto.saldos.some((s) => s.barberId === b.id && s.saldoCents !== 0))
+    .filter((b) => b.active || acerto.saldos.some((s) => s.barberId === b.id && (s.saldoCents !== 0 || s.cofrinhoCents !== 0)))
     .map((b) => {
       const s = acerto.saldos.find((x) => x.barberId === b.id);
       return {
@@ -48,6 +48,7 @@ export default async function AdminRelatorios({
         ganhoCents: s?.ganhoCents ?? 0,
         pagoCents: s?.pagoCents ?? 0,
         saldoCents: s?.saldoCents ?? 0,
+        cofrinhoCents: s?.cofrinhoCents ?? 0,
       };
     });
   const historico = acerto.historico.map((h) => {
@@ -58,6 +59,7 @@ export default async function AdminRelatorios({
       valorCents: h.amountCents,
       quando: `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}/${p.year} às ${String(Math.floor(p.minutesOfDay / 60)).padStart(2, "0")}:${String(p.minutesOfDay % 60).padStart(2, "0")}`,
       obs: h.note,
+      tipo: h.tipo,
     };
   });
   const lines = barberId ? doMes.filter((l) => l.barberId === barberId) : doMes;
@@ -92,7 +94,7 @@ export default async function AdminRelatorios({
       </div>
       <Card
         title="Pagar os barbeiros"
-        desc="O que cada um tem a receber de comissão agora. Pagou? Registre aqui: o saldo dele desce e fica zerado."
+        desc="O que cada um tem a receber de comissão e o que está guardado no cofrinho dele. No acerto: pague, guarde no cofrinho ou pague do cofrinho."
         icon={<Wallet className="h-5 w-5" />}
       >
         <PagamentoBarbeiros saldos={saldos} historico={historico} />
