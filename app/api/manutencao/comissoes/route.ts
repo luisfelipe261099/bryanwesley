@@ -46,7 +46,8 @@ export async function GET(req: Request) {
         where c.from_subscription = 0
           and not exists (select 1 from appointment_services s where s.appointment_id = a.id and s.price_cents = 0)
           and c.base_cents <> a.total_cents`),
-      linhas(sql`select ${mes} mes, c.barber_id, c.barber_pct, count(*) n from appointment_commissions c
+      linhas(sql`select ${mes} mes, c.barber_id, c.barber_pct, count(*) n, sum(c.base_cents) base, sum(c.barber_cents) barbeiro,
+        min(a.starts_at) primeiro, max(a.starts_at) ultimo, min(c.created_at) lancado_de, max(c.created_at) lancado_ate from appointment_commissions c
         join appointments a on a.id = c.appointment_id group by 1, 2, 3 order by 1, 2, 3`),
       linhas(sql`select count(*) n from barber_payouts`),
     ]);
