@@ -51,5 +51,10 @@ export async function GET(req: Request) {
         join appointments a on a.id = c.appointment_id group by 1, 2, 3 order by 1, 2, 3`),
       linhas(sql`select count(*) n from barber_payouts`),
     ]);
-  return NextResponse.json({ config, faixas, equipe, porMes, semComissao, foraDeConcluido, outroBarbeiro, baseDiferente, pctPorMes, pagamentos });
+  // Já passou do horário e ninguém finalizou: sem comissão lançada.
+  const naoFinalizados = await linhas(sql`select a.id, a.code, a.client_name, a.barber_id, a.status, a.kind, a.total_cents,
+      date_format(a.starts_at - interval 3 hour, '%d/%m %H:%i') quando from appointments a
+      where a.status in ('PENDENTE', 'CONFIRMADO', 'EM_ANDAMENTO') and a.ends_at < now() - interval 30 minute
+      and a.starts_at > now() - interval 45 day order by a.starts_at`);
+  return NextResponse.json({ config, faixas, equipe, porMes, semComissao, foraDeConcluido, outroBarbeiro, baseDiferente, pctPorMes, pagamentos, naoFinalizados });
 }
