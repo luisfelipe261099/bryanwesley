@@ -206,3 +206,27 @@ export async function extratoDoBarbeiro(barberId: number) {
   ]);
   return { linhas, pagamentos };
 }
+
+
+/** O "a receber" de um barbeiro, para a tela dele: o mesmo saldo do acerto. */
+export async function saldoDoBarbeiro(barberId: number) {
+  const [[ganho], [pago], ultimos] = await Promise.all([
+    db
+      .select({ cents: sql<string>`coalesce(sum(${appointmentCommissions.barberCents}), 0)` })
+      .from(appointmentCommissions)
+      .where(eq(appointmentCommissions.barberId, barberId)),
+    db
+      .select({ cents: sql<string>`coalesce(sum(${barberPayouts.amountCents}), 0)` })
+      .from(barberPayouts)
+      .where(eq(barberPayouts.barberId, barberId)),
+    db
+      .select()
+      .from(barberPayouts)
+      .where(eq(barberPayouts.barberId, barberId))
+      .orderBy(desc(barberPayouts.paidAt), desc(barberPayouts.id))
+      .limit(5),
+  ]);
+  const ganhoCents = Number(ganho?.cents ?? 0);
+  const pagoCents = Number(pago?.cents ?? 0);
+  return { ganhoCents, pagoCents, saldoCents: ganhoCents - pagoCents, ultimos };
+}

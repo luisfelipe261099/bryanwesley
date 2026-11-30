@@ -24,6 +24,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { Heartbeat } from "@/components/Heartbeat";
 import { AtualizaSozinho } from "@/components/AtualizaSozinho";
 import { resolveBarberPct } from "@/lib/commissions";
+import { saldoDoBarbeiro } from "@/lib/reports";
 import { Reveal } from "@/components/Reveal";
 import { requireRole } from "@/lib/auth";
 import { tutorialPendente } from "@/lib/tutorial";
@@ -102,7 +103,7 @@ export default async function BarbeiroPanel({
       : today;
 
   await liberarHorariosSemPagamento().catch((e) => console.error("Liberar horários:", e));
-  const [agenda, bloqueios, mes, hoje, chavePush, tutorial, pctAtual] = await Promise.all([
+  const [agenda, bloqueios, mes, hoje, chavePush, tutorial, pctAtual, acerto] = await Promise.all([
     appointmentsOfDay(dateKey, barber.id),
     // Bloqueios do dia (almoço, folga, manutenção): o barbeiro via o
     // buraco na agenda sem saber que era bloqueio, e ia perguntar no
@@ -115,6 +116,9 @@ export default async function BarbeiroPanel({
     // O percentual que vale agora, com as faixas de meta: o cartão mostrava
     // o percentual base e não batia com a comissão logo abaixo.
     resolveBarberPct(barber.id).then((r) => r.pct).catch(() => barber.commissionPct),
+    // Pedido do Bryan: o barbeiro vê o mesmo "a receber" do acerto, já
+    // descontados os vales e pagamentos que o dono registrou.
+    saldoDoBarbeiro(barber.id),
   ]);
 
   // Catálogo para "Corrigir → Mudar serviços".
@@ -245,6 +249,37 @@ export default async function BarbeiroPanel({
                 Gerou {formatBRL(mes.baseCents)} em serviços em{" "}
                 {mes.atendimentos} atendimento(s).
               </p>
+              <div className="mt-4 rounded-xl border border-emerald-400/30 bg-emerald-400/[0.07] p-3.5">
+                <div className="flex items-baseline justify-between gap-3">
+                  <span className="label text-emerald-200">
+                    {acerto.saldoCents >= 0 ? "A receber" : "Recebido adiantado"}
+                  </span>
+                  <span className="font-display text-2xl text-white">
+                    {formatBRL(Math.abs(acerto.saldoCents))}
+                  </span>
+                </div>
+                {acerto.pagoCents > 0 && (
+                  <>
+                    <p className="mt-1 text-xs text-steel-300">
+                      Comissão {formatBRL(acerto.ganhoCents)} − já recebido {formatBRL(acerto.pagoCents)}
+                    </p>
+                    <ul className="mt-2 space-y-1 border-t border-white/8 pt-2">
+                      {acerto.ultimos.map((v) => {
+                        const p = utcToShopParts(v.paidAt);
+                        return (
+                          <li key={v.id} className="flex justify-between gap-3 text-xs text-steel-300">
+                            <span className="min-w-0 truncate">
+                              {String(p.day).padStart(2, "0")}/{String(p.month).padStart(2, "0")}
+                              {v.note ? ` · ${v.note}` : " · pagamento"}
+                            </span>
+                            <span className="flex-none tabular-nums text-white">− {formatBRL(v.amountCents)}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                )}
+              </div>
             </div>
           </Reveal>
 
