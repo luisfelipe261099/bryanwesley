@@ -45,7 +45,12 @@ export async function commissionReport(
   month: number,
   barberId?: number | null
 ): Promise<CommissionLine[]> {
-  const { start, end } = monthRange(year, month);
+  return linhasDeComissao({ ...monthRange(year, month), barberId });
+}
+
+/** Lançamentos de um período (ou de todo o histórico, sem datas). */
+async function linhasDeComissao(f: { start?: Date; end?: Date; barberId?: number | null }): Promise<CommissionLine[]> {
+  const { start, end, barberId } = f;
   const rows = await db
     .select({
       c: appointmentCommissions,
@@ -60,8 +65,8 @@ export async function commissionReport(
     .where(
       and(
         // Mês do atendimento: o fechamento pode ser registrado no dia seguinte.
-        gte(appointments.startsAt, start),
-        lt(appointments.startsAt, end),
+        start ? gte(appointments.startsAt, start) : undefined,
+        end ? lt(appointments.startsAt, end) : undefined,
         barberId ? eq(appointmentCommissions.barberId, barberId) : undefined
       )
     )
@@ -187,4 +192,17 @@ export async function saldosDosBarbeiros() {
     })),
     historico: ultimos,
   };
+}
+
+
+/**
+ * Extrato de um barbeiro: cada atendimento que gerou comissão, os
+ * pagamentos já feitos e o saldo. É o que sustenta o "a receber".
+ */
+export async function extratoDoBarbeiro(barberId: number) {
+  const [linhas, pagamentos] = await Promise.all([
+    linhasDeComissao({ barberId }),
+    db.select().from(barberPayouts).where(eq(barberPayouts.barberId, barberId)).orderBy(asc(barberPayouts.paidAt)),
+  ]);
+  return { linhas, pagamentos };
 }

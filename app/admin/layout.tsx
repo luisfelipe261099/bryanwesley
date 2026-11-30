@@ -16,16 +16,23 @@ export default async function AdminLayout({
   const avisa = await whatsappEnviando().catch(() => false);
   return (
     <>
-      <Background />
-      <AppHeader
-        badge="Gestão executiva"
-        user={{ name: session.name, initial: session.name.charAt(0) }}
-      />
-      <main className="mx-auto max-w-7xl overflow-x-clip px-5 pb-28 pt-24 lg:px-8">
-        <AdminNav />
+      {/* Na impressão (extrato do barbeiro) sai só o conteúdo da página. */}
+      <div className="print:hidden">
+        <Background />
+        <AppHeader
+          badge="Gestão executiva"
+          user={{ name: session.name, initial: session.name.charAt(0) }}
+        />
+      </div>
+      <main className="mx-auto max-w-7xl overflow-x-clip px-5 pb-28 pt-24 print:max-w-none print:p-0 lg:px-8">
+        <div className="print:hidden">
+          <AdminNav />
+        </div>
         <ProvedorAvisoWhatsapp ligado={avisa}>{children}</ProvedorAvisoWhatsapp>
       </main>
-      <BottomNav active="admin" role={session.role} />
+      <div className="print:hidden">
+        <BottomNav active="admin" role={session.role} />
+      </div>
       <Heartbeat />
     </>
   );

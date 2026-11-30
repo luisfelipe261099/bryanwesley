@@ -2282,6 +2282,7 @@ export async function registrarPagamentoBarbeiro(input: {
       barberId: barber.id,
       amountCents: valor,
       note: (input.obs ?? "").trim().slice(0, 160) || null,
+      paidAt: new Date(),
       createdBy: session.id,
     });
     revalidatePath("/admin/relatorios");

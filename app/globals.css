@@ -14,7 +14,14 @@
   --card-2: #1a2130;
   --line: rgba(255, 255, 255, 0.08);
   --line-strong: rgba(255, 255, 255, 0.16);
-  color-scheme: dark;
+}
+
+/* Tema escuro só na tela: na impressão o Chrome pinta a margem do papel
+   com o esquema da página, e o extrato saía com moldura preta. */
+@media screen {
+  :root {
+    color-scheme: dark;
+  }
 }
 
 * {
@@ -167,5 +174,23 @@ select option {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Extrato do barbeiro: imprime só a folha, em branco, sem o painel
+   (o layout do admin some com print:hidden). */
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  .folha {
+    max-width: none;
+    padding: 0;
+    border-radius: 0;
+  }
+  @page {
+    size: A4;
+    margin: 12mm;
   }
 }

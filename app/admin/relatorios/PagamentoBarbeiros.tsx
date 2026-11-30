@@ -4,7 +4,8 @@
 // registrar aqui, para o saldo de cada um zerar.
 
 import { useState, useTransition } from "react";
-import { Loader2, Undo2, Wallet } from "lucide-react";
+import Link from "next/link";
+import { FileText, Loader2, Undo2, Wallet } from "lucide-react";
 import { Feedback, notify, type Msg } from "@/components/admin/Feedback";
 import { formatBRL, parseMoneyToCents } from "@/lib/money";
 import { desfazerPagamentoBarbeiro, registrarPagamentoBarbeiro } from "../actions";
@@ -115,6 +116,13 @@ function Linha({ s }: { s: SaldoBarbeiro }) {
             {s.saldoCents > 0 ? "a receber" : s.saldoCents < 0 ? "pago adiantado" : "zerado"}
           </p>
         </div>
+        <Link
+          href={`/admin/relatorios/extrato/${s.barberId}`}
+          className="label inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-white/12 px-4 text-steel-200 hover:border-electric/45 hover:text-white"
+        >
+          <FileText className="h-3.5 w-3.5" />
+          Detalhes
+        </Link>
         <button
           type="button"
           onClick={() => (aberto ? setAberto(false) : abrir())}
