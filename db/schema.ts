@@ -377,6 +377,23 @@ export const commissionTiers = mysqlTable("commission_tiers", {
   label: varchar("label", { length: 60 }),
 });
 
+// Pagamento da comissão ao barbeiro (o "acerto" do fim do mês). O saldo
+// a pagar é a soma das comissões menos a soma destes pagamentos.
+export const barberPayouts = mysqlTable(
+  "barber_payouts",
+  {
+    id: int("id").autoincrement().primaryKey(),
+    barberId: int("barber_id")
+      .notNull()
+      .references(() => barbers.id, { onDelete: "cascade" }),
+    amountCents: int("amount_cents").notNull(),
+    note: varchar("note", { length: 160 }),
+    paidAt: tsNow("paid_at"),
+    createdBy: int("created_by"),
+  },
+  (t) => ({ barberIdx: index("barber_payouts_barber_idx").on(t.barberId) })
+);
+
 // Razão de comissão por atendimento. Como o cliente pode passar por
 // barbeiros diferentes, a divisão é gravada atendimento a atendimento.
 export const appointmentCommissions = mysqlTable(

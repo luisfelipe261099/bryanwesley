@@ -8,6 +8,7 @@ import {
   appointments,
   payments,
   notifications,
+  barberPayouts,
   barbers,
   commissionTiers,
   planRequests,
@@ -2257,6 +2258,47 @@ export async function darBaixaMensalidade(input: {
     await avisarPlanoAtivado({ userId: input.userId, planId: current.planId, renovacao: true });
     revalidatePath("/admin/clube");
     return done("Baixa registrada. Plano renovado.");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+
+/** Fim do mês: o dono pagou a comissão do barbeiro (o saldo dele desce). */
+export async function registrarPagamentoBarbeiro(input: {
+  barberId: number;
+  valorCents: number;
+  obs?: string;
+}): Promise<Result> {
+  try {
+    const session = await admin();
+    const valor = Math.round(Number(input.valorCents));
+    if (!Number.isFinite(valor) || valor <= 0 || valor > 100_000_00) {
+      return { ok: false, error: "Informe o valor pago (até R$ 100.000)." };
+    }
+    const barber = await db.query.barbers.findFirst({ where: eq(barbers.id, input.barberId) });
+    if (!barber) return { ok: false, error: "Barbeiro não encontrado." };
+    await db.insert(barberPayouts).values({
+      barberId: barber.id,
+      amountCents: valor,
+      note: (input.obs ?? "").trim().slice(0, 160) || null,
+      createdBy: session.id,
+    });
+    revalidatePath("/admin/relatorios");
+    return { ok: true, message: `Pagamento de ${formatBRL(valor)} para ${barber.shortName} registrado.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** Lançou o pagamento errado: apaga para registrar de novo. */
+export async function desfazerPagamentoBarbeiro(id: number): Promise<Result> {
+  try {
+    await admin();
+    const [r] = await db.delete(barberPayouts).where(eq(barberPayouts.id, id));
+    if (r.affectedRows === 0) return { ok: false, error: "Esse pagamento já tinha saído." };
+    revalidatePath("/admin/relatorios");
+    return { ok: true, message: "Pagamento desfeito." };
   } catch (e) {
     return fail(e);
   }

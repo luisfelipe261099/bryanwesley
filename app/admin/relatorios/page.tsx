@@ -1,8 +1,9 @@
 import Link from "next/link";
-import { Download, FileBarChart, Percent, Users } from "lucide-react";
+import { Download, FileBarChart, Percent, Users, Wallet } from "lucide-react";
 import { Card } from "@/components/admin/Feedback";
 import { listTeam } from "@/lib/queries";
-import { commissionReport, summarize, byBarber } from "@/lib/reports";
+import { commissionReport, summarize, byBarber, saldosDosBarbeiros } from "@/lib/reports";
+import { PagamentoBarbeiros } from "./PagamentoBarbeiros";
 import { formatBRL } from "@/lib/money";
 import { utcToShopParts } from "@/lib/time";
 import { requireRole } from "@/lib/auth";
@@ -30,10 +31,35 @@ export default async function AdminRelatorios({
 
   // O mês inteiro vem de uma vez e o filtro do barbeiro é aplicado aqui: os
   // chips precisam saber quem tem lançamento independente do filtro.
-  const [equipe, doMes] = await Promise.all([
+  const [equipe, doMes, acerto] = await Promise.all([
     listTeam({ todos: true }),
     commissionReport(year, month, null),
+    saldosDosBarbeiros(),
   ]);
+  const nomeDe = (id: number) => equipe.find((b) => b.id === id)?.user.name ?? "Barbeiro";
+  // Quem está na equipe aparece mesmo zerado; quem saiu, só com saldo.
+  const saldos = equipe
+    .filter((b) => b.active || acerto.saldos.some((s) => s.barberId === b.id && s.saldoCents !== 0))
+    .map((b) => {
+      const s = acerto.saldos.find((x) => x.barberId === b.id);
+      return {
+        barberId: b.id,
+        nome: b.user.name,
+        ganhoCents: s?.ganhoCents ?? 0,
+        pagoCents: s?.pagoCents ?? 0,
+        saldoCents: s?.saldoCents ?? 0,
+      };
+    });
+  const historico = acerto.historico.map((h) => {
+    const p = utcToShopParts(h.paidAt);
+    return {
+      id: h.id,
+      nome: nomeDe(h.barberId),
+      valorCents: h.amountCents,
+      quando: `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}/${p.year} às ${String(Math.floor(p.minutesOfDay / 60)).padStart(2, "0")}:${String(p.minutesOfDay % 60).padStart(2, "0")}`,
+      obs: h.note,
+    };
+  });
   const lines = barberId ? doMes.filter((l) => l.barberId === barberId) : doMes;
   const total = summarize(lines);
   const porBarbeiro = byBarber(lines);
@@ -64,6 +90,13 @@ export default async function AdminRelatorios({
           dele e o que fica com a casa.
         </p>
       </div>
+      <Card
+        title="Pagar os barbeiros"
+        desc="O que cada um tem a receber de comissão agora. Pagou? Registre aqui: o saldo dele desce e fica zerado."
+        icon={<Wallet className="h-5 w-5" />}
+      >
+        <PagamentoBarbeiros saldos={saldos} historico={historico} />
+      </Card>
       <Card
         title="Fechamento do mês"
         desc="Sai da razão de comissões: cada atendimento concluído gera um lançamento."

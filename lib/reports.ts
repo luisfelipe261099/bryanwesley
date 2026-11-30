@@ -2,12 +2,13 @@
 // Relatórios de fechamento. Tudo sai da razão de comissões, que é
 // gravada atendimento a atendimento — o número bate com a agenda.
 // ───────────────────────────────────────────────────────────
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, lt, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import {
   appointmentCommissions,
   appointmentServices,
   appointments,
+  barberPayouts,
   barbers,
   users,
 } from "@/db/schema";
@@ -154,3 +155,36 @@ export function toCsv(rows: Record<string, string | number>[], cabecalho?: strin
 
 export const brl = (cents: number) =>
   (cents / 100).toFixed(2).replace(".", ",");
+
+
+/**
+ * Quanto cada barbeiro tem a receber agora: todas as comissões lançadas
+ * menos tudo o que já foi pago. Não depende do mês: o que ficou de um mês
+ * para o outro continua no saldo, e pagar a mais aparece como negativo
+ * (adiantamento).
+ */
+export async function saldosDosBarbeiros() {
+  const [comissoes, pagos, ultimos] = await Promise.all([
+    db
+      .select({ barberId: appointmentCommissions.barberId, cents: sql<string>`sum(${appointmentCommissions.barberCents})` })
+      .from(appointmentCommissions)
+      .groupBy(appointmentCommissions.barberId),
+    db
+      .select({ barberId: barberPayouts.barberId, cents: sql<string>`sum(${barberPayouts.amountCents})` })
+      .from(barberPayouts)
+      .groupBy(barberPayouts.barberId),
+    db.select().from(barberPayouts).orderBy(desc(barberPayouts.paidAt), desc(barberPayouts.id)).limit(30),
+  ]);
+  const ganho = new Map(comissoes.map((c) => [c.barberId, Number(c.cents ?? 0)]));
+  const pago = new Map(pagos.map((p) => [p.barberId, Number(p.cents ?? 0)]));
+  const ids = new Set([...ganho.keys(), ...pago.keys()]);
+  return {
+    saldos: Array.from(ids).map((barberId) => ({
+      barberId,
+      ganhoCents: ganho.get(barberId) ?? 0,
+      pagoCents: pago.get(barberId) ?? 0,
+      saldoCents: (ganho.get(barberId) ?? 0) - (pago.get(barberId) ?? 0),
+    })),
+    historico: ultimos,
+  };
+}
