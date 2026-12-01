@@ -2271,10 +2271,20 @@ export async function registrarPagamentoBarbeiro(input: {
   obs?: string;
   /** PAGAMENTO (padrão), GUARDAR no cofrinho ou RETIRAR do cofrinho. */
   tipo?: "PAGAMENTO" | "GUARDAR" | "RETIRAR";
+  /** Mês a que se refere (AAAA-MM): este ou o anterior. */
+  referencia?: string;
 }): Promise<Result> {
   try {
     const session = await admin();
     const tipo = input.tipo ?? "PAGAMENTO";
+    const { mesDaLoja } = await import("@/lib/reports");
+    const agora = mesDaLoja();
+    const [ano, mes] = agora.split("-").map(Number);
+    const anterior = mes === 1 ? `${ano - 1}-12` : `${ano}-${String(mes - 1).padStart(2, "0")}`;
+    const referencia = input.referencia ?? agora;
+    if (referencia !== agora && referencia !== anterior) {
+      return { ok: false, error: "Escolha o mês: este ou o anterior." };
+    }
     if (!["PAGAMENTO", "GUARDAR", "RETIRAR"].includes(tipo)) return { ok: false, error: "Escolha o que fazer." };
     const valor = Math.round(Number(input.valorCents));
     if (!Number.isFinite(valor) || valor <= 0 || valor > 100_000_00) {
@@ -2298,6 +2308,7 @@ export async function registrarPagamentoBarbeiro(input: {
       barberId: barber.id,
       amountCents: valor,
       tipo,
+      referencia,
       note: (input.obs ?? "").trim().slice(0, 160) || null,
       paidAt: new Date(),
       createdBy: session.id,

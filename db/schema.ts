@@ -391,6 +391,8 @@ export const barberPayouts = mysqlTable(
     // cofrinho do barbeiro, na barbearia. RETIRAR: pago do cofrinho.
     tipo: mysqlEnum("tipo", ["PAGAMENTO", "GUARDAR", "RETIRAR"]).notNull().default("PAGAMENTO"),
     note: varchar("note", { length: 160 }),
+    // Mês a que o lançamento se refere (AAAA-MM), no calendário da loja.
+    referencia: char("referencia", { length: 7 }),
     paidAt: tsNow("paid_at"),
     createdBy: int("created_by"),
   },

@@ -27,16 +27,22 @@ export type PagamentoFeito = {
   quando: string;
   obs: string | null;
   tipo: "PAGAMENTO" | "GUARDAR" | "RETIRAR";
+  /** Nome do mês a que o lançamento se refere. */
+  referencia: string | null;
 };
+
+export type MesesAcerto = { opcoes: { valor: string; label: string }[]; padrao: string };
 
 const centsParaCampo = (c: number) => (Math.max(0, c) / 100).toFixed(2).replace(".", ",");
 
 export function PagamentoBarbeiros({
   saldos,
   historico,
+  meses,
 }: {
   saldos: SaldoBarbeiro[];
   historico: PagamentoFeito[];
+  meses: MesesAcerto;
 }) {
   const total = saldos.reduce((t, s) => t + Math.max(0, s.saldoCents), 0);
   return (
@@ -52,7 +58,7 @@ export function PagamentoBarbeiros({
           </p>
           <ul className="space-y-2.5">
             {saldos.map((s) => (
-              <Linha key={s.barberId} s={s} />
+              <Linha key={s.barberId} s={s} meses={meses} />
             ))}
           </ul>
         </>
@@ -79,8 +85,9 @@ const MODOS: { valor: Modo; label: string; campo: string }[] = [
   { valor: "RETIRAR", label: "Pagar do cofrinho", campo: "Valor tirado do cofrinho (R$)" },
 ];
 
-function Linha({ s }: { s: SaldoBarbeiro }) {
+function Linha({ s, meses }: { s: SaldoBarbeiro; meses: MesesAcerto }) {
   const [aberto, setAberto] = useState(false);
+  const [referencia, setReferencia] = useState(meses.padrao);
   const [modo, setModo] = useState<Modo>("PAGAMENTO");
   const [valor, setValor] = useState(centsParaCampo(s.saldoCents));
   const [obs, setObs] = useState("");
@@ -98,6 +105,7 @@ function Linha({ s }: { s: SaldoBarbeiro }) {
   function abrir() {
     setObs("");
     setMsg(null);
+    setReferencia(meses.padrao);
     escolher("PAGAMENTO");
     setAberto(true);
   }
@@ -126,16 +134,18 @@ function Linha({ s }: { s: SaldoBarbeiro }) {
 
   function confirmar() {
     if (cents <= 0) return;
+    const nomeRef = meses.opcoes.find((m) => m.valor === referencia)?.label ?? "";
     const pergunta =
-      modo === "GUARDAR"
+      `(${nomeRef}) ` +
+      (modo === "GUARDAR"
         ? `Guardar ${formatBRL(cents)} no cofrinho de ${s.nome}?`
         : modo === "RETIRAR"
           ? `Pagar ${formatBRL(cents)} do cofrinho de ${s.nome}?`
-          : `Registrar o pagamento de ${formatBRL(cents)} para ${s.nome}?`;
+          : `Registrar o pagamento de ${formatBRL(cents)} para ${s.nome}?`);
     if (!confirm(pergunta)) return;
     setMsg(null);
     start(async () => {
-      const r = await registrarPagamentoBarbeiro({ barberId: s.barberId, valorCents: cents, obs, tipo: modo });
+      const r = await registrarPagamentoBarbeiro({ barberId: s.barberId, valorCents: cents, obs, tipo: modo, referencia });
       setMsg(notify(r, "Registrado."));
       if (r.ok) setAberto(false);
     });
@@ -214,6 +224,22 @@ function Linha({ s }: { s: SaldoBarbeiro }) {
               </button>
             ))}
           </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="label text-steel-400">Referente a</span>
+            {meses.opcoes.map((m) => (
+              <button
+                key={m.valor}
+                type="button"
+                onClick={() => setReferencia(m.valor)}
+                aria-pressed={referencia === m.valor}
+                className={`label inline-flex min-h-[40px] items-center rounded-full border px-4 capitalize ${
+                  referencia === m.valor ? "border-electric/70 bg-electric/15 text-white" : "border-white/12 text-steel-300"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
           <div className="mt-3 grid gap-3 sm:grid-cols-[180px_minmax(0,1fr)_auto] sm:items-end">
             <label className="block">
               <span className="label text-steel-400">{campo}</span>
@@ -274,6 +300,7 @@ function Historico({ h }: { h: PagamentoFeito }) {
           <span className="font-semibold">{formatBRL(h.valorCents)}</span>
           <span className="block text-xs text-steel-400">
             {h.quando}
+            {h.referencia ? ` · ref. ${h.referencia}` : ""}
             {h.obs ? ` · ${h.obs}` : ""}
           </span>
         </span>

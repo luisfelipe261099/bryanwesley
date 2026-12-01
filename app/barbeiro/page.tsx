@@ -25,7 +25,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { Heartbeat } from "@/components/Heartbeat";
 import { AtualizaSozinho } from "@/components/AtualizaSozinho";
 import { resolveBarberPct } from "@/lib/commissions";
-import { saldoDoBarbeiro } from "@/lib/reports";
+import { acertoDoMesDoBarbeiro } from "@/lib/reports";
 import { Reveal } from "@/components/Reveal";
 import { requireRole } from "@/lib/auth";
 import { tutorialPendente } from "@/lib/tutorial";
@@ -117,9 +117,9 @@ export default async function BarbeiroPanel({
     // O percentual que vale agora, com as faixas de meta: o cartão mostrava
     // o percentual base e não batia com a comissão logo abaixo.
     resolveBarberPct(barber.id).then((r) => r.pct).catch(() => barber.commissionPct),
-    // Pedido do Bryan: o barbeiro vê o mesmo "a receber" do acerto, já
-    // descontados os vales e pagamentos que o dono registrou.
-    saldoDoBarbeiro(barber.id),
+    // Pedido do Bryan: o barbeiro vê o "a receber" do mês, já descontados os
+    // vales e pagamentos lançados para este mês. Virou o mês, zera.
+    acertoDoMesDoBarbeiro(barber.id),
   ]);
 
   // Catálogo para "Corrigir → Mudar serviços".
@@ -135,6 +135,8 @@ export default async function BarbeiroPanel({
   // Meta individual, definida pelo admin em Equipe. Meta zerada é "sem
   // meta" — a conta dividia por zero e mostrava "NaN%".
   const metaCents = barber.monthlyGoalCents;
+  // A receber do mês: a comissão deste mês menos o lançado para este mês.
+  const aReceberMes = mes.barberCents - acerto.pagoDiretoCents - acerto.guardadoCents;
   const metaPct =
     metaCents > 0 ? Math.min(100, Math.round((mes.barberCents / metaCents) * 100)) : null;
 
@@ -254,12 +256,12 @@ export default async function BarbeiroPanel({
                 <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/[0.07] p-3.5">
                   <span className="label flex items-center gap-1.5 text-emerald-200">
                     <Wallet className="h-3.5 w-3.5" />
-                    {acerto.saldoCents >= 0 ? "A receber" : "Recebido adiantado"}
+                    {aReceberMes >= 0 ? "A receber no mês" : "Recebido adiantado"}
                   </span>
-                  <p className="mt-1.5 font-display text-2xl text-white">{formatBRL(Math.abs(acerto.saldoCents))}</p>
+                  <p className="mt-1.5 font-display text-2xl text-white">{formatBRL(Math.abs(aReceberMes))}</p>
                   {(acerto.pagoDiretoCents > 0 || acerto.guardadoCents > 0) && (
                     <p className="mt-1 text-[11px] leading-snug text-steel-300">
-                      Comissão {formatBRL(acerto.ganhoCents)}
+                      Comissão {formatBRL(mes.barberCents)}
                       {acerto.pagoDiretoCents > 0 && <> − recebido {formatBRL(acerto.pagoDiretoCents)}</>}
                       {acerto.guardadoCents > 0 && <> − guardado {formatBRL(acerto.guardadoCents)}</>}
                     </p>
@@ -278,9 +280,9 @@ export default async function BarbeiroPanel({
                   </p>
                 </div>
               </div>
-              {acerto.ultimos.length > 0 && (
+              {acerto.lancamentos.length > 0 && (
                 <ul className="mt-2.5 space-y-1 rounded-xl border border-white/8 px-3.5 py-2.5">
-                  {acerto.ultimos.map((v) => {
+                  {acerto.lancamentos.map((v) => {
                     const p = utcToShopParts(v.paidAt);
                     const dia = `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}`;
                     const oque = v.tipo === "GUARDAR" ? "guardado no cofrinho" : v.tipo === "RETIRAR" ? "pago do cofrinho" : "pago";

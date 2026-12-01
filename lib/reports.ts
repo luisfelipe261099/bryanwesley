@@ -14,6 +14,12 @@ import {
 } from "@/db/schema";
 import { shopTimeToUtc, utcToShopParts, formatShopTime } from "./time";
 
+/** Mês da loja (AAAA-MM) de um instante. */
+export function mesDaLoja(d = new Date()) {
+  const p = utcToShopParts(d);
+  return `${p.year}-${String(p.month).padStart(2, "0")}`;
+}
+
 /** Início e fim (exclusivo) de um mês da loja, em instantes UTC. */
 export function monthRange(year: number, month: number) {
   const start = shopTimeToUtc(year, month, 1, 0);
@@ -248,4 +254,29 @@ export async function saldoDoBarbeiro(barberId: number) {
   const mov: Partial<Record<TipoMovimento, number>> = {};
   for (const m of movimentos) mov[m.tipo] = Number(m.cents ?? 0);
   return { ...contaDoBarbeiro(Number(ganho?.cents ?? 0), mov), ultimos };
+}
+
+
+/**
+ * A tela do barbeiro mostra só o mês corrente (pedido do Bryan: virou o
+ * mês, zera, para não misturar). Conta o que foi lançado com referência
+ * a este mês; o cofrinho é guardado e atravessa os meses.
+ */
+export async function acertoDoMesDoBarbeiro(barberId: number, mes = mesDaLoja()) {
+  const [doMes, conta] = await Promise.all([
+    db
+      .select()
+      .from(barberPayouts)
+      .where(and(eq(barberPayouts.barberId, barberId), eq(barberPayouts.referencia, mes)))
+      .orderBy(desc(barberPayouts.paidAt), desc(barberPayouts.id)),
+    saldoDoBarbeiro(barberId),
+  ]);
+  const somar = (t: TipoMovimento) => doMes.filter((m) => m.tipo === t).reduce((x, m) => x + m.amountCents, 0);
+  return {
+    mes,
+    pagoDiretoCents: somar("PAGAMENTO"),
+    guardadoCents: somar("GUARDAR"),
+    lancamentos: doMes,
+    cofrinhoCents: conta.cofrinhoCents,
+  };
 }

@@ -51,6 +51,18 @@ export default async function AdminRelatorios({
         cofrinhoCents: s?.cofrinhoCents ?? 0,
       };
     });
+  // Mês a que cada lançamento se refere: este ou o anterior. Nos primeiros
+  // dias do mês o acerto costuma ser do mês que acabou, então ele vem marcado.
+  const mesAtual = `${hoje.year}-${String(hoje.month).padStart(2, "0")}`;
+  const mesAnterior = hoje.month === 1 ? `${hoje.year - 1}-12` : `${hoje.year}-${String(hoje.month - 1).padStart(2, "0")}`;
+  const nomeMes = (k: string) => MESES[Number(k.slice(5, 7)) - 1];
+  const mesesAcerto = {
+    opcoes: [
+      { valor: mesAnterior, label: nomeMes(mesAnterior) },
+      { valor: mesAtual, label: nomeMes(mesAtual) },
+    ],
+    padrao: hoje.day <= 5 ? mesAnterior : mesAtual,
+  };
   const historico = acerto.historico.map((h) => {
     const p = utcToShopParts(h.paidAt);
     return {
@@ -60,6 +72,7 @@ export default async function AdminRelatorios({
       quando: `${String(p.day).padStart(2, "0")}/${String(p.month).padStart(2, "0")}/${p.year} às ${String(Math.floor(p.minutesOfDay / 60)).padStart(2, "0")}:${String(p.minutesOfDay % 60).padStart(2, "0")}`,
       obs: h.note,
       tipo: h.tipo,
+      referencia: h.referencia ? nomeMes(h.referencia) : null,
     };
   });
   const lines = barberId ? doMes.filter((l) => l.barberId === barberId) : doMes;
@@ -97,7 +110,7 @@ export default async function AdminRelatorios({
         desc="O que cada um tem a receber de comissão e o que está guardado no cofrinho dele. No acerto: pague, guarde no cofrinho ou pague do cofrinho."
         icon={<Wallet className="h-5 w-5" />}
       >
-        <PagamentoBarbeiros saldos={saldos} historico={historico} />
+        <PagamentoBarbeiros saldos={saldos} historico={historico} meses={mesesAcerto} />
       </Card>
       <Card
         title="Fechamento do mês"
