@@ -9,6 +9,7 @@ import {
   listarClientes,
   listarCobrancas,
   cancelarAssinaturaAsaas,
+  consultarAsaas,
   listarNegativacoes,
 } from "@/lib/providers/asaas";
 import { cancelarCobrancasDoPlano, encerrarCartaoRecorrente } from "@/lib/payments";
@@ -34,8 +35,23 @@ function autorizado(req: Request) {
 const naoExiste = () => NextResponse.json({ error: "não encontrado" }, { status: 404 });
 
 /** O que está em aberto no Asaas, com o que o sistema sabe de cada cobrança. */
+// Leituras avulsas para conferência (repasse, situação da conta, saldo).
+const LEITURAS: Record<string, string[]> = {
+  repasse: [
+    "/payments?status=CONFIRMED&limit=100",
+    "/myAccount/status",
+    "/finance/balance",
+    "/finance/split/statistics",
+  ],
+};
+
 export async function GET(req: Request) {
   if (!autorizado(req)) return naoExiste();
+  const ver = new URL(req.url).searchParams.get("ver");
+  if (ver && LEITURAS[ver]) {
+    const resultados = await Promise.all(LEITURAS[ver].map(async (c) => [c, await consultarAsaas(c)] as const));
+    return NextResponse.json(Object.fromEntries(resultados));
+  }
   const [vencidas, pendentes, clientes, negativacoes] = await Promise.all([
     listarCobrancas("OVERDUE"),
     listarCobrancas("PENDING"),

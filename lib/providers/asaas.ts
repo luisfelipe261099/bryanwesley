@@ -282,3 +282,8 @@ export function listarNegativacoes() {
     "/paymentDunnings?limit=100"
   );
 }
+
+/** Leitura crua da API (manutenção): só GET e só caminhos da lista. */
+export function consultarAsaas(caminho: string) {
+  return chamar<unknown>("GET", caminho);
+}
