@@ -47,6 +47,7 @@ export function AgendaSettings({ settings }: { settings: Settings }) {
         memberNightFrom: form.memberNightFrom,
         autoCharge: form.autoCharge,
         subscriptionCommissionBase: form.subscriptionCommissionBase === "PRECO_TABELA" ? "PRECO_TABELA" : "RATEIO",
+        memberExtraDiscountPct: form.memberExtraDiscountPct,
       });
       setMsg(notify(res, "Salvo."));
     });
@@ -190,6 +191,25 @@ export function AgendaSettings({ settings }: { settings: Settings }) {
                 hint="3 dias antes de vencer, o sistema gera o Pix da mensalidade no Asaas e avisa o membro. Pagou, o plano renova sozinho."
               />
             </div>
+            <label className="block sm:col-span-2">
+              <span className="label mb-2 block text-steel-400">
+                Desconto do mensalista depois dos atendimentos do mês (%)
+              </span>
+              <input
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={100}
+                value={form.memberExtraDiscountPct}
+                onChange={(e) => patch({ memberExtraDiscountPct: Math.max(0, Math.min(100, Number(e.target.value) || 0)) })}
+                className="w-full rounded-xl border border-white/10 bg-surface-2 px-4 py-3 text-white outline-none focus:border-electric/60 sm:w-40"
+              />
+              <span className="mt-1.5 block text-xs text-steel-400">
+                No mês de 5 semanas o mensalista usa os atendimentos do plano e a 5ª semana sai avulsa. Este é o desconto
+                dele nesse avulso (ex.: 20 = 20% off). 0 = preço normal. O app avisa o cliente quando os atendimentos acabam e
+                quando renovam.
+              </span>
+            </label>
             <label className="block sm:col-span-2">
               <span className="label mb-2 block text-steel-400">Comissão no atendimento do plano</span>
               <select

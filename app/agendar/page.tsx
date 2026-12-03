@@ -162,6 +162,8 @@ export default async function Agendar({
             avisaPorWhatsapp={avisaPorWhatsapp}
             cobrancaOnline={isCobrancaOnline()}
             noiteMensalista={settings.memberNightFrom ?? null}
+            descontoMensalista={settings.memberExtraDiscountPct ?? 0}
+            renovaEm={renovaEm()}
           />
         )}
       </main>
@@ -169,6 +171,13 @@ export default async function Agendar({
       <BottomNav active="inicio" role={session?.role ?? null} />
     </>
   );
+}
+
+/** "1º de janeiro": quando os atendimentos do mês do plano voltam. */
+function renovaEm() {
+  const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const mes = Number(shopToday().slice(5, 7));
+  return `1º de ${MESES[mes % 12]}`;
 }
 
 /** Para onde o "voltar" leva: a casa de quem está logado. Mandar o

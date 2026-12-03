@@ -168,6 +168,9 @@ export default async function ClienteDashboard({
     ? await Promise.all([atendimentosDoPlanoNoMes(session.id, shopToday()), saldoDeExtras(session.id)])
     : [0, 0];
   const planoVencido = !subscription ? vencida[0] : undefined;
+  const MESES_RENOVA = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+  const renovacaoDoMes = `1º de ${MESES_RENOVA[Number(shopToday().slice(5, 7)) % 12]}`;
+  const descontoMensalista = plan ? (await getSettings()).memberExtraDiscountPct ?? 0 : 0;
 
   return (
     <>
@@ -390,6 +393,18 @@ export default async function ClienteDashboard({
                           style={{ width: `${Math.min(100, Math.round((usadosDoPlano / limiteDoPlano) * 100))}%` }}
                         />
                       </div>
+                      {/* Pedido do Bryan: no mês de 5 semanas o cliente via o plano
+                          "encerrado" sem o mês acabar. Agora o app diz quando
+                          os atendimentos voltam e o desconto de mensalista. */}
+                      {usadosDoPlano >= limiteDoPlano && extrasDoPlano <= 0 && (
+                        <p className="mt-2.5 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100">
+                          Você já usou os {limiteDoPlano} atendimentos do plano deste mês.{" "}
+                          <b>Eles renovam em {renovacaoDoMes}.</b>{" "}
+                          {descontoMensalista > 0
+                            ? `Até lá, se quiser cortar, sai como avulso com ${descontoMensalista}% de desconto de mensalista.`
+                            : "Até lá, se quiser cortar, sai como avulso."}
+                        </p>
+                      )}
                       {extrasDoPlano > 0 && (
                         <p className="mt-2 text-xs text-emerald-200">
                           + {extrasDoPlano} atendimento{extrasDoPlano > 1 ? "s" : ""} extra{extrasDoPlano > 1 ? "s" : ""} liberado{extrasDoPlano > 1 ? "s" : ""} para você.

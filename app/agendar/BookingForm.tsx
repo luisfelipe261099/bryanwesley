@@ -53,7 +53,13 @@ export function BookingForm({
   cobrancaOnline = false,
   noiteMensalista = null,
   hoje = null,
+  descontoMensalista = 0,
+  renovaEm = null,
 }: {
+  /** Desconto (%) do mensalista no avulso depois dos atendimentos do mês. */
+  descontoMensalista?: number;
+  /** "1º de janeiro": quando os atendimentos do plano voltam. */
+  renovaEm?: string | null;
   /** Dia de hoje na barbearia: para outro dia, o cliente paga antes. */
   hoje?: string | null;
   /** Minuto do dia a partir do qual o plano não cobre (mensalista à noite). */
@@ -161,7 +167,15 @@ export function BookingForm({
   // Total do que será cobrado: o que o plano cobre não entra. Antes o
   // resumo dizia "Incluso" na linha e somava o preço cheio no total.
   // Preço do turno do horário escolhido; antes de escolher, o normal.
-  const precoDe = (s: Service) => (dateKey && time ? precoNoDia(s, regras, dateKey, time) : s.priceCents);
+  const precoCheio = (s: Service) => (dateKey && time ? precoNoDia(s, regras, dateKey, time) : s.priceCents);
+  // Acabaram os atendimentos do mês (sem extras): o serviço do plano sai
+  // avulso com o desconto de mensalista — o mesmo cálculo do servidor.
+  const comDescontoMensalista = (s: Service) =>
+    semExtras && !outroFone && !deNoite && descontoMensalista > 0 && plan?.covers.some((c) => c.id === s.id);
+  const precoDe = (s: Service) => {
+    const cheio = precoCheio(s);
+    return comDescontoMensalista(s) ? Math.round((cheio * (100 - descontoMensalista)) / 100) : cheio;
+  };
   const turnoDe = (s: Service) => {
     if (!dateKey || !time) return null;
     const [h, m] = time.split(":").map(Number);
@@ -379,7 +393,7 @@ export function BookingForm({
                         covered ? "text-electric" : "text-white"
                       }`}
                     >
-                      {covered ? "Incluso" : formatBRL(s.priceCents)}
+                      {covered ? "Incluso" : formatBRL(comDescontoMensalista(s) ? precoDe(s) : s.priceCents)}
                     </span>
                     <span
                       className={`grid h-6 w-6 place-items-center rounded-full border transition-colors ${
@@ -768,7 +782,7 @@ export function BookingForm({
             {!deNoite && estourouLimite && chosen.some((s) => plan?.covers.some((c) => c.id === s.id)) && (
               <p className="mt-2 text-xs text-amber-200">
                 {semExtras
-                  ? `Você já usou os ${limite} atendimentos do plano neste mês: este sai como avulso.`
+                  ? `Você já usou os ${limite} atendimentos do plano deste mês${renovaEm && (dateKey ?? "").slice(0, 7) === (hoje ?? "").slice(0, 7) ? ` (renovam em ${renovaEm})` : ""}: este sai como avulso${descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.`
                   : `Você já usou os ${limite} atendimentos do plano neste mês: este usa 1 dos seus ${extrasSaldo} atendimentos extras.`}
               </p>
             )}

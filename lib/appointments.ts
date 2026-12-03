@@ -275,11 +275,11 @@ async function coberturaDoPlano(
   serviceIds: number[],
   ignorar: number[],
   minutoDoDia: number
-): Promise<{ cobertos: Set<number>; usaExtra: boolean }> {
+): Promise<{ cobertos: Set<number>; usaExtra: boolean; descontoPct: number; doPlano: Set<number> }> {
   // Mensalista não corta pelo plano à noite: dali em diante sai avulso.
-  const { memberNightFrom } = await getSettings();
+  const { memberNightFrom, memberExtraDiscountPct } = await getSettings();
   if (memberNightFrom != null && minutoDoDia >= memberNightFrom) {
-    return { cobertos: new Set(), usaExtra: false };
+    return { cobertos: new Set(), usaExtra: false, descontoPct: 0, doPlano: new Set() };
   }
   const [covers, plano] = await Promise.all([
     db.query.planServices.findMany({ where: eq(planServices.planId, planId) }),
@@ -296,14 +296,23 @@ async function coberturaDoPlano(
       .filter((c) => c.monthlyQuota == null || (usados.get(c.serviceId) ?? 0) < c.monthlyQuota)
       .map((c) => c.serviceId)
   );
+  const doPlano = new Set(covers.map((c) => c.serviceId));
   const limite = plano?.monthlyLimit ?? null;
   if (limite === null || !serviceIds.some((id) => cobertos.has(id))) {
-    return { cobertos, usaExtra: false };
+    return { cobertos, usaExtra: false, descontoPct: 0, doPlano };
   }
   const feitos = await atendimentosDoPlanoNoMes(ownerId, dateKey, ignorar);
-  if (feitos < limite) return { cobertos, usaExtra: false };
-  if ((await saldoDeExtras(ownerId, ignorar)) > 0) return { cobertos, usaExtra: true };
-  return { cobertos: new Set(), usaExtra: false };
+  if (feitos < limite) return { cobertos, usaExtra: false, descontoPct: 0, doPlano };
+  if ((await saldoDeExtras(ownerId, ignorar)) > 0) return { cobertos, usaExtra: true, descontoPct: 0, doPlano };
+  // Acabaram os atendimentos do mês (a 5ª semana): os serviços do plano
+  // saem avulsos, com o desconto de mensalista que o dono definiu.
+  const descontoPct = Math.min(100, Math.max(0, memberExtraDiscountPct ?? 0));
+  return { cobertos: new Set(), usaExtra: false, descontoPct, doPlano };
+}
+
+/** Preço com o desconto de mensalista (arredondado ao centavo). */
+export function comDesconto(precoCents: number, pct: number) {
+  return pct > 0 ? Math.round((precoCents * (100 - pct)) / 100) : precoCents;
 }
 
 export async function createBooking(input: CreateBookingInput) {
@@ -432,12 +441,20 @@ export async function createBooking(input: CreateBookingInput) {
 
   let coveredIds = new Set<number>();
   let usaExtra = false;
+  let descontoPct = 0;
+  let doPlano = new Set<number>();
   if (subscription) {
     const [hh, mm] = input.time.split(":").map(Number);
     const c = await coberturaDoPlano(ownerId!, subscription.planId, input.dateKey, chosen.map((x) => x.id), ignorados, hh * 60 + mm);
     coveredIds = c.cobertos;
     usaExtra = c.usaExtra;
+    descontoPct = c.descontoPct;
+    doPlano = c.doPlano;
   }
+  // O que sai cobrado: zero no que o plano cobre; no serviço do plano que
+  // passou do limite do mês, o desconto de mensalista.
+  const precoFinal = (s: { id: number; priceCents: number }) =>
+    coveredIds.has(s.id) ? 0 : doPlano.has(s.id) ? comDesconto(preco(s), descontoPct) : preco(s);
   const allCovered =
     !!subscription && chosen.every((s) => coveredIds.has(s.id));
   if (input.fromRecurring && (!allCovered || usaExtra)) {
@@ -475,7 +492,7 @@ export async function createBooking(input: CreateBookingInput) {
 
   const totalCents = allCovered
     ? 0
-    : chosen.reduce((acc, s) => acc + (coveredIds.has(s.id) ? 0 : preco(s)), 0);
+    : chosen.reduce((acc, s) => acc + precoFinal(s), 0);
 
   // Confere a disponibilidade e resolve "mais rápido" para um barbeiro real.
   const availability = await getAvailability({
@@ -655,7 +672,7 @@ export async function createBooking(input: CreateBookingInput) {
           appointmentId: createdId,
           serviceId: s.id,
           name: congelado.get(s.id)?.name ?? s.name,
-          priceCents: coveredIds.has(s.id) ? 0 : preco(s),
+          priceCents: precoFinal(s),
           durationMin: duracao(s),
         }))
       );
@@ -987,10 +1004,14 @@ export async function updateAppointmentServices(input: {
   // os serviços no balcão zerava o terceiro corte de um Silver.
   let cobertos = new Set<number>();
   let usaExtra = false;
+  let descontoPct = 0;
+  let doPlano = new Set<number>();
   if (assinatura) {
     const c = await coberturaDoPlano(dono!, assinatura.planId, partes.dateKey, chosen.map((x) => x.id), [appt.id], partes.minutesOfDay);
     cobertos = c.cobertos;
     usaExtra = c.usaExtra;
+    descontoPct = c.descontoPct;
+    doPlano = c.doPlano;
   }
   // O que já estava no horário mantém o preço combinado; só o que entra
   // agora vai pela tabela de hoje.
@@ -1002,10 +1023,13 @@ export async function updateAppointmentServices(input: {
     atuais.filter((i) => i.serviceId !== null && i.priceCents > 0).map((i) => [i.serviceId as number, i.priceCents])
   );
   const regras = await carregarRegras(chosen.map((s) => s.id));
-  const precoDe = (s: { id: number; priceCents: number }) =>
-    cobertos.has(s.id)
-      ? 0
-      : combinado.get(s.id) ?? precoNoHorario(s, regras, partes.weekday, partes.minutesOfDay);
+  const precoDe = (s: { id: number; priceCents: number }) => {
+    if (cobertos.has(s.id)) return 0;
+    const combinadoAntes = combinado.get(s.id);
+    if (combinadoAntes !== undefined) return combinadoAntes;
+    const cheio = precoNoHorario(s, regras, partes.weekday, partes.minutesOfDay);
+    return doPlano.has(s.id) ? comDesconto(cheio, descontoPct) : cheio;
+  };
   const tudoCoberto = !!assinatura && chosen.every((s) => cobertos.has(s.id));
   // Desconto e venda extra lançados no "Cobrar" (linhas sem serviço)
   // continuam valendo quando os serviços mudam.

@@ -528,6 +528,9 @@ export const settings = mysqlTable("settings", {
     memberNightFrom: int("member_night_from").default(18 * 60),
     // Gera sozinho a cobrança (Pix) da mensalidade antes de vencer.
     autoCharge: boolean("auto_charge").notNull().default(true),
+    // Desconto (%) do mensalista no avulso depois que os atendimentos do
+    // mês do plano acabaram (a 5ª semana). 0 = preço normal.
+    memberExtraDiscountPct: int("member_extra_discount_pct").notNull().default(0),
   // Divisão padrão: metade do barbeiro, metade da barbearia.
   defaultBarberPct: int("default_barber_pct").notNull().default(50),
   // Base de comissão no atendimento de assinante: preço de tabela do

@@ -143,6 +143,7 @@ const settingsSchema = z.object({
   memberNightFrom: z.number().int().min(0).max(1440).nullable().optional(),
   autoCharge: z.boolean().optional(),
   subscriptionCommissionBase: z.enum(["RATEIO", "PRECO_TABELA"]).optional(),
+  memberExtraDiscountPct: z.number({ message: "Informe o desconto (%)." }).int().min(0, "Desconto de 0 a 100%.").max(100, "Desconto de 0 a 100%.").optional(),
 });
 
 /**
