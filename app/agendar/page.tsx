@@ -44,7 +44,10 @@ export default async function Agendar({
   // Quem é da casa (admin, barbeiro) lança encaixe: vê mais dias à frente
   // e não esbarra na pausa da agenda pública.
   const daCasa = session?.role === "ADMIN" || session?.role === "BARBER";
-  const days = listOpenDays(settings, daCasa ? 21 : 10);
+  // Todos os dias abertos da janela que o dono definiu em Ajustes (eram só
+  // os 10 primeiros, e uma janela de 30 dias não aparecia para o cliente).
+  // A equipe vê pelo menos 3 semanas, para encaixes.
+  const days = listOpenDays(settings, daCasa ? Math.max(21, settings.maxAdvanceDays) : settings.maxAdvanceDays);
 
   // Assinante ativo agenda pelo plano; os serviços cobertos saem sem preço.
   // Ciclo vencido não cobre, mesmo antes da rotina diária virar o status:

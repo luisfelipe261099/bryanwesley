@@ -154,7 +154,7 @@ export function AgendaSettings({ settings }: { settings: Settings }) {
             type="number"
             min={1}
             max={365}
-            value={form.maxAdvanceDays}
+            value={form.maxAdvanceDays || ""}
             onChange={(e) => patch({ maxAdvanceDays: Number(e.target.value) })}
           />
           <TextInput

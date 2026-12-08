@@ -112,7 +112,7 @@ export default async function ClienteDashboard({
       // O admin também abre esta tela; o tutorial dele é o do painel.
       session.role === "CLIENT" ? tutorialPendente(session.id, "cliente") : Promise.resolve(false),
     ]);
-  const days = listOpenDays(settings, 10);
+  const days = listOpenDays(settings, settings.maxAdvanceDays);
   const teamChips = team.map((b) => ({ id: b.id, shortName: b.shortName }));
 
   const proximo = upcoming[0];

@@ -57,7 +57,7 @@ export default async function FichaDoCliente({
     getSettings(),
     carregarRegras(),
   ]);
-  const days = listOpenDays(settings, 10);
+  const days = listOpenDays(settings, Math.max(21, settings.maxAdvanceDays));
 
   return (
     <div className="space-y-5">
