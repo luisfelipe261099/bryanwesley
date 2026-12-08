@@ -4,7 +4,7 @@ import { removerInscricao } from "@/lib/push";
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { and, desc, eq, gt, isNotNull, isNull, like, lt, lte, or, sql as rawSql } from "drizzle-orm";
+import { and, desc, eq, gt, isNotNull, isNull, like, lt, or, sql as rawSql } from "drizzle-orm";
 import { randomInt } from "node:crypto";
 import { markSent, queueFreeText } from "@/lib/notifications";
 import { gastarLinkDeSenha, gerarLinkDeSenha, linkDeSenhaValido, registrarPedidoDeSenha } from "@/lib/senha-link";
@@ -200,11 +200,10 @@ const signupSchema = z.object({
   password: z.string().min(6, "A senha precisa ter ao menos 6 caracteres."),
   // Código de um agendamento feito com esse telefone — prova de posse
   // enquanto não há confirmação por WhatsApp.
-  code: z.string().trim().toUpperCase().optional(),
 });
 
 export type SignupState =
-  | { error?: string; needsCode?: boolean }
+  | { error?: string }
   | undefined;
 
 export async function signup(
@@ -215,7 +214,6 @@ export async function signup(
     name: formData.get("name"),
     phone: formData.get("phone"),
     password: formData.get("password"),
-    code: formData.get("code") || undefined,
   });
   if (!parsed.success) return { error: parsed.error.issues[0].message };
 
@@ -236,7 +234,7 @@ export async function signup(
     return { error: "Muitos cadastros seguidos desta rede. Tente de novo mais tarde ou peça ajuda na barbearia." };
   }
 
-  const { name, password, code } = parsed.data;
+  const { name, password } = parsed.data;
   const phone = normalizePhone(parsed.data.phone);
 
   const existing = await db.query.users.findFirst({
@@ -266,79 +264,10 @@ export async function signup(
       };
     }
 
-    // Se esse telefone já tem agendamento, quem assume a conta precisa
-    // provar que é o dono: informar o código de um deles. Sem isso,
-    // qualquer pessoa com o número veria os horários de outra.
-    // Tem algum agendamento neste telefone? (Só a existência: listar os 50
-    // primeiros deixava o cliente antigo, com mais de 50 visitas, sem
-    // conseguir provar nada — o código dele nunca estava na fatia.)
-    const [{ n: quantos }] = await db
-      .select({ n: rawSql<number>`count(*)` })
-      .from(appointments)
-      .where(eq(appointments.clientPhone, phone));
-    const temHistorico = Number(quantos) > 0;
-    // Conta de assinante não se reivindica sozinha. O código prova pouco:
-    // quem souber o WhatsApp da pessoa consegue agendar em nome dela e
-    // ficar com o código daquele agendamento. Como assinatura vale dinheiro
-    // (atendimento incluso no plano), esse caso passa pelo balcão.
-    const assinaturaAtiva = await db.query.subscriptions.findFirst({
-      where: and(
-        eq(subscriptions.userId, existing.id),
-        eq(subscriptions.status, "ATIVA")
-      ),
-    });
-    if (assinaturaAtiva) {
-      return {
-        error:
-          "Esse WhatsApp já tem plano ativo. Fale com a barbearia para liberar o seu acesso.",
-      };
-    }
-
-    if (temHistorico) {
-      if (!code) return { needsCode: true };
-      // Freio contra quem fica chutando códigos num mesmo telefone.
-      const freio = await hitRateLimit(`cadastro:codigo:${phone}`, 10, 60 * 60_000);
-      if (!freio.ok) {
-        return {
-          needsCode: true,
-          error: "Muitas tentativas com esse WhatsApp. Aguarde um pouco ou peça ajuda na barbearia.",
-        };
-      }
-      // O código só prova posse quando quem tenta não pode tê-lo fabricado:
-      // qualquer um marca um horário com o WhatsApp de outra pessoa e lê o
-      // código na tela. Vale o código de um atendimento em que a pessoa
-      // esteve na barbearia, ou o do agendamento que criou este cadastro.
-      const confere = await db.query.appointments.findFirst({
-        where: and(
-          eq(appointments.clientPhone, phone),
-          eq(appointments.code, code.trim().toUpperCase()),
-          or(
-            isNotNull(appointments.checkedInAt),
-            eq(appointments.status, "CONCLUIDO"),
-            lte(appointments.createdAt, new Date(existing.createdAt.getTime() + 60_000))
-          )
-        ),
-        columns: { id: true },
-      });
-      if (!confere) {
-        // Mantém o campo visível junto do erro, senão ele some da tela.
-        return {
-          needsCode: true,
-          error:
-            "Código não confere. Use o código do seu primeiro agendamento ou de um atendimento em que você esteve na barbearia — ou peça no balcão para liberar o seu acesso.",
-        };
-      }
-    } else {
-      // Cadastro que veio do sistema antigo: tem nome e telefone reais, mas
-      // nenhum agendamento aqui para servir de prova. Deixar qualquer um
-      // criar senha nele entregaria o cadastro de 890 clientes a quem
-      // souber o número — e trancaria o dono de fora, porque o segundo a
-      // tentar ouve "já existe uma conta com esse WhatsApp".
-      return {
-        error:
-          "Esse WhatsApp já está cadastrado na barbearia. Peça no balcão para liberarem o seu acesso.",
-      };
-    }
+    // Pedido do Bryan (08/12/2026): o cliente que já agendou cria a conta
+    // sozinho, sem código de agendamento nem passar pelo balcão. Continua
+    // valendo: conta que já tem senha não é tomada, e número da equipe não
+    // vira conta de cliente (acima).
     await db
       .update(users)
       .set({ name, passwordHash: await hashPassword(password) })

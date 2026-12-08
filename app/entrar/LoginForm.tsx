@@ -120,7 +120,6 @@ function SignInForm({ proximo, onEsqueci }: { proximo: string; onEsqueci: () => 
 
 function SignUpForm({ proximo }: { proximo: string }) {
   const [state, action] = useFormState<SignupState, FormData>(signup, undefined);
-  const needsCode = !!state?.needsCode;
   return (
     <form action={action} className="space-y-4">
       {/* Quem veio de "Assinar" volta para o plano que estava assinando. */}
@@ -153,22 +152,6 @@ function SignUpForm({ proximo }: { proximo: string }) {
         placeholder="Mínimo 6 caracteres"
         autoComplete="new-password"
       />
-      {needsCode && (
-        <div className="rounded-xl border border-electric/30 bg-electric/[0.06] p-4">
-          <p className="text-sm text-steel-200">
-            Esse WhatsApp já tem agendamento. Para confirmar que é você,
-            informe o código de 6 letras que aparece na confirmação.
-          </p>
-          <div className="mt-3">
-            <Field
-              label="Código do agendamento"
-              name="code"
-              placeholder="Ex.: K7QM2P"
-              autoComplete="off"
-            />
-          </div>
-        </div>
-      )}
       <ErrorLine state={state?.error ? { error: state.error } : undefined} />
       <SubmitButton>Criar minha conta</SubmitButton>
     </form>
