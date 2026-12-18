@@ -298,16 +298,19 @@ async function coberturaDoPlano(
   );
   const doPlano = new Set(covers.map((c) => c.serviceId));
   const limite = plano?.monthlyLimit ?? null;
+  // Serviço do plano cuja cota do mês acabou (ex.: 4 Combos no mês e este é
+  // o 5º) sai avulso com o desconto de mensalista, igual ao limite geral.
+  const pctMensalista = Math.min(100, Math.max(0, memberExtraDiscountPct ?? 0));
+  const cotaAcabou = serviceIds.some((id) => doPlano.has(id) && !cobertos.has(id));
   if (limite === null || !serviceIds.some((id) => cobertos.has(id))) {
-    return { cobertos, usaExtra: false, descontoPct: 0, doPlano };
+    return { cobertos, usaExtra: false, descontoPct: cotaAcabou ? pctMensalista : 0, doPlano };
   }
   const feitos = await atendimentosDoPlanoNoMes(ownerId, dateKey, ignorar);
   if (feitos < limite) return { cobertos, usaExtra: false, descontoPct: 0, doPlano };
   if ((await saldoDeExtras(ownerId, ignorar)) > 0) return { cobertos, usaExtra: true, descontoPct: 0, doPlano };
   // Acabaram os atendimentos do mês (a 5ª semana): os serviços do plano
   // saem avulsos, com o desconto de mensalista que o dono definiu.
-  const descontoPct = Math.min(100, Math.max(0, memberExtraDiscountPct ?? 0));
-  return { cobertos: new Set(), usaExtra: false, descontoPct, doPlano };
+  return { cobertos: new Set(), usaExtra: false, descontoPct: pctMensalista, doPlano };
 }
 
 /** Preço com o desconto de mensalista (arredondado ao centavo). */
@@ -453,8 +456,14 @@ export async function createBooking(input: CreateBookingInput) {
   }
   // O que sai cobrado: zero no que o plano cobre; no serviço do plano que
   // passou do limite do mês, o desconto de mensalista.
-  const precoFinal = (s: { id: number; priceCents: number }) =>
-    coveredIds.has(s.id) ? 0 : doPlano.has(s.id) ? comDesconto(preco(s), descontoPct) : preco(s);
+  // O preço já combinado (remarcação) é mantido como está: ele já tem o
+  // desconto, e aplicar de novo fazia R$ 15 virar R$ 3,75.
+  const precoFinal = (s: { id: number; priceCents: number }) => {
+    if (coveredIds.has(s.id)) return 0;
+    const combinado = congelado.get(s.id)?.priceCents;
+    if (combinado !== undefined && combinado > 0) return combinado;
+    return doPlano.has(s.id) ? comDesconto(preco(s), descontoPct) : preco(s);
+  };
   const allCovered =
     !!subscription && chosen.every((s) => coveredIds.has(s.id));
   if (input.fromRecurring && (!allCovered || usaExtra)) {

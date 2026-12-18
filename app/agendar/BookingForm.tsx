@@ -170,8 +170,10 @@ export function BookingForm({
   const precoCheio = (s: Service) => (dateKey && time ? precoNoDia(s, regras, dateKey, time) : s.priceCents);
   // Acabaram os atendimentos do mês (sem extras): o serviço do plano sai
   // avulso com o desconto de mensalista — o mesmo cálculo do servidor.
+  // Serviço do plano que o plano não cobre agora (limite do mês ou cota do
+  // serviço acabou): o mesmo desconto que o servidor aplica.
   const comDescontoMensalista = (s: Service) =>
-    semExtras && !outroFone && !deNoite && descontoMensalista > 0 && plan?.covers.some((c) => c.id === s.id);
+    !outroFone && !deNoite && descontoMensalista > 0 && !!plan?.covers.some((c) => c.id === s.id) && !cobre(s.id);
   const precoDe = (s: Service) => {
     const cheio = precoCheio(s);
     return comDescontoMensalista(s) ? Math.round((cheio * (100 - descontoMensalista)) / 100) : cheio;
@@ -788,7 +790,7 @@ export function BookingForm({
             )}
             {!semExtras && !deNoite && foraDaCota.length > 0 && (
               <p className="mt-2 text-xs text-amber-200">
-                {foraDaCota.map((s) => s.name).join(", ")}: a cota do seu plano neste mês já foi usada — sai como avulso.
+                {foraDaCota.map((s) => s.name).join(", ")}: a cota do seu plano neste mês já foi usada — sai como avulso{descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.
               </p>
             )}
           </div>
