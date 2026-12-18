@@ -22,7 +22,20 @@ async function linhas(q: ReturnType<typeof sql>) {
 
 export async function GET(req: Request) {
   if (!autorizado(req)) return NextResponse.json({ error: "não encontrado" }, { status: 404 });
-  const nome = (new URL(req.url).searchParams.get("nome") ?? "").trim();
+  const url = new URL(req.url);
+  // ?valor=375,1500: atendimentos e pagamentos recentes com esses valores (centavos).
+  const valores = (url.searchParams.get("valor") ?? "").split(",").map(Number).filter((v) => v > 0);
+  if (valores.length) {
+    const vs = sql.join(valores.map((v) => sql`${v}`), sql`, `);
+    const [atend, itens, pags, coms] = await Promise.all([
+      linhas(sql`select a.id, a.code, a.client_name, a.kind, a.status, a.total_cents, date_format(a.starts_at - interval 3 hour, '%d/%m %H:%i') quando, date_format(a.created_at - interval 3 hour, '%d/%m %H:%i') criado from appointments a where a.total_cents in (${vs}) and a.starts_at > now() - interval 25 day`),
+      linhas(sql`select s.appointment_id, a.client_name, a.code, s.name, s.price_cents, a.total_cents, a.kind, date_format(a.starts_at - interval 3 hour, '%d/%m %H:%i') quando from appointment_services s join appointments a on a.id = s.appointment_id where s.price_cents in (${vs}) and a.starts_at > now() - interval 25 day`),
+      linhas(sql`select p.id, p.appointment_id, p.user_id, p.kind, p.status, p.amount_cents, p.provider, p.slug, p.description, date_format(p.created_at - interval 3 hour, '%d/%m %H:%i') criado from payments p where p.amount_cents in (${vs}) and p.created_at > now() - interval 25 day`),
+      linhas(sql`select c.appointment_id, c.base_cents, c.barber_pct, c.barber_cents, c.from_subscription from appointment_commissions c join appointments a on a.id = c.appointment_id where (c.base_cents in (${vs}) or c.barber_cents in (${vs})) and a.starts_at > now() - interval 25 day`),
+    ]);
+    return NextResponse.json({ atend, itens, pags, coms });
+  }
+  const nome = (url.searchParams.get("nome") ?? "").trim();
   if (nome.length < 3) return NextResponse.json({ error: "nome" }, { status: 400 });
   const gente = await linhas(sql`select id, name, phone, role, extra_visits, created_at from users where name like ${"%" + nome + "%"} limit 5`);
   const ids = gente.map((g) => Number(g.id));
