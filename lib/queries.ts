@@ -66,7 +66,7 @@ export async function listServices() {
     .select()
     .from(services)
     .where(eq(services.active, true))
-    .orderBy(asc(services.sortOrder));
+    .orderBy(asc(services.sortOrder), asc(services.id));
 }
 
 /**

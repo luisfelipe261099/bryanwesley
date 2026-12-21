@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Gem, Loader2, Plus, Save, Scissors } from "lucide-react";
+import { ArrowDown, ArrowUp, Gem, Loader2, Plus, Save, Scissors } from "lucide-react";
 import {
   Card,
   notify,
@@ -12,7 +12,7 @@ import {
 } from "@/components/admin/Feedback";
 import { toast } from "@/lib/toast";
 import { formatBRL, parseMoneyToCents } from "@/lib/money";
-import { saveService, toggleService } from "../actions";
+import { moverServico, saveService, toggleService } from "../actions";
 import { PlanoForm } from "../PlanoForm";
 import { PrecosPorTurno } from "./PrecosPorTurno";
 import type { RegraPreco } from "@/lib/precos";
@@ -68,12 +68,18 @@ export function CatalogoManager({
       </div>
       <Card
         title="Serviços"
-        desc="Preço e duração aparecem no agendamento na hora que você salvar."
+        desc="Preço e duração aparecem no agendamento na hora que você salvar. Use as setas para mudar a ordem em que os serviços aparecem para o cliente."
         icon={<Scissors className="h-5 w-5" />}
       >
         <div className="space-y-3">
-          {services.map((s) => (
-            <ServiceRowForm key={s.id} service={s} regras={regras.filter((r) => r.serviceId === s.id)} />
+          {services.map((s, i) => (
+            <ServiceRowForm
+              key={s.id}
+              service={s}
+              regras={regras.filter((r) => r.serviceId === s.id)}
+              posicao={i}
+              total={services.length}
+            />
           ))}
         </div>
         <NewService />
@@ -94,7 +100,24 @@ export function CatalogoManager({
   );
 }
 
-function ServiceRowForm({ service, regras }: { service: ServiceRow; regras: RegraPreco[] }) {
+function ServiceRowForm({
+  service,
+  regras,
+  posicao,
+  total,
+}: {
+  service: ServiceRow;
+  regras: RegraPreco[];
+  posicao: number;
+  total: number;
+}) {
+  const [movendo, startMover] = useTransition();
+  function mover(direcao: "subir" | "descer") {
+    startMover(async () => {
+      const r = await moverServico(service.id, direcao);
+      if (!r.ok) toast(r.error, "erro");
+    });
+  }
   const [f, setF] = useState({
     ...service,
     price: reais(service.priceCents),
@@ -122,6 +145,28 @@ function ServiceRowForm({ service, regras }: { service: ServiceRow; regras: Regr
 
   return (
     <div className="rounded-2xl border border-white/8 bg-white/[0.02] p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <span className="label rounded-full bg-white/5 px-2.5 py-1.5 text-steel-300">{posicao + 1}º</span>
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-white">{service.name}</span>
+        <button
+          type="button"
+          onClick={() => mover("subir")}
+          disabled={movendo || posicao === 0}
+          aria-label={`Subir ${service.name}`}
+          className="grid h-10 w-10 place-items-center rounded-full border border-white/12 text-steel-200 hover:border-electric/50 hover:text-white disabled:opacity-30"
+        >
+          {movendo ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUp className="h-4 w-4" />}
+        </button>
+        <button
+          type="button"
+          onClick={() => mover("descer")}
+          disabled={movendo || posicao === total - 1}
+          aria-label={`Descer ${service.name}`}
+          className="grid h-10 w-10 place-items-center rounded-full border border-white/12 text-steel-200 hover:border-electric/50 hover:text-white disabled:opacity-30"
+        >
+          <ArrowDown className="h-4 w-4" />
+        </button>
+      </div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <TextInput
           label="Nome"

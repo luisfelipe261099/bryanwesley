@@ -61,7 +61,7 @@ export async function getActiveBarbers() {
 export async function getActiveServices() {
   return db.query.services.findMany({
     where: eq(servicesTable.active, true),
-    orderBy: [asc(servicesTable.sortOrder)],
+    orderBy: [asc(servicesTable.sortOrder), asc(servicesTable.id)],
   });
 }
 

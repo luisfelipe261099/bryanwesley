@@ -14,7 +14,7 @@ export default async function AdminCatalogo() {
   await requireRole(["ADMIN"]);
   // Inclui inativos: o admin precisa poder reativar.
   const [services, plans, regras] = await Promise.all([
-    db.select().from(servicesTable).orderBy(asc(servicesTable.sortOrder)),
+    db.select().from(servicesTable).orderBy(asc(servicesTable.sortOrder), asc(servicesTable.id)),
     listPlans({ todos: true }),
     carregarRegras(),
   ]);

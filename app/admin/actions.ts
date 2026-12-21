@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { and, eq, gt, inArray, like, lt, ne, sql as rawSql } from "drizzle-orm";
+import { asc, and, eq, gt, inArray, like, lt, ne, sql as rawSql } from "drizzle-orm";
 import { z } from "@/lib/zod-pt";
 import { db } from "@/db/client";
 import {
@@ -937,6 +937,32 @@ export async function removeServicePriceRule(id: number): Promise<Result> {
     await admin();
     await db.delete(servicePriceRules).where(eq(servicePriceRules.id, id));
     return done("Preço por turno removido.");
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Pedido do Bryan: ordenar os serviços. Sobe ou desce um serviço uma
+ * posição; a ordem vale no agendamento, no site e no WhatsApp. Renumera
+ * todos (10, 20, 30…), porque os serviços novos entravam todos com 99.
+ */
+export async function moverServico(id: number, direcao: "subir" | "descer"): Promise<Result> {
+  try {
+    await admin();
+    const todos = await db
+      .select({ id: services.id })
+      .from(services)
+      .orderBy(asc(services.sortOrder), asc(services.id));
+    const i = todos.findIndex((s) => s.id === id);
+    if (i < 0) return { ok: false, error: "Serviço não encontrado." };
+    const j = direcao === "subir" ? i - 1 : i + 1;
+    if (j < 0 || j >= todos.length) return { ok: true, message: "Já está na ponta." };
+    [todos[i], todos[j]] = [todos[j], todos[i]];
+    for (let k = 0; k < todos.length; k++) {
+      await db.update(services).set({ sortOrder: (k + 1) * 10 }).where(eq(services.id, todos[k].id));
+    }
+    return done("Ordem salva.");
   } catch (e) {
     return fail(e);
   }

@@ -42,7 +42,7 @@ export default async function AdminClube({
   const [resumo, planos, servicos, pedidos, total, atrasados] = await Promise.all([
     clubOverview(),
     listPlans({ todos: true }),
-    db.select().from(servicesTable).orderBy(asc(servicesTable.sortOrder)),
+    db.select().from(servicesTable).orderBy(asc(servicesTable.sortOrder), asc(servicesTable.id)),
     openPlanRequests(),
     countSubscribers(filtro),
     // Quem está devendo a mensalidade, sempre à mão no topo (pedido do Bryan).
