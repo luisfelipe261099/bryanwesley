@@ -10,6 +10,7 @@ import { db } from "@/db/client";
 import { users } from "@/db/schema";
 import { getSettings, listOpenDays } from "@/lib/schedule";
 import { listServices, listPlans, listTeam, activeSubscription } from "@/lib/queries";
+import { mensalidadeEmAtraso } from "@/lib/appointments";
 import { getSession } from "@/lib/auth";
 import { atendimentosDoPlanoNoMes, saldoDeExtras, usoDoPlanoNoMes } from "@/lib/appointments";
 import { formatPhone, normalizePhone } from "@/lib/phone";
@@ -53,6 +54,8 @@ export default async function Agendar({
   // Ciclo vencido não cobre, mesmo antes da rotina diária virar o status:
   // é a mesma regra do servidor, que cobraria o que a tela dizia incluso.
   const ativa = session?.role === "CLIENT" ? await activeSubscription(session.id) : null;
+  // Mensalista com a mensalidade vencida não agenda até pagar (pedido do Bryan).
+  const emAtraso = session?.role === "CLIENT" ? await mensalidadeEmAtraso(session.id) : null;
   const subscription = ativa && ativa.renewsAt.getTime() > Date.now() ? ativa : null;
   const plan = subscription
     ? plans.find((p) => p.id === subscription.planId) ?? null
@@ -130,7 +133,16 @@ export default async function Agendar({
           </div>
         )}
 
-        {!settings.acceptingBookings && !daCasa ? (
+        {emAtraso && !daCasa ? (
+          <div className="flex items-start gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-4 text-sm text-amber-100">
+            <Ban className="mt-0.5 h-5 w-5 flex-none" />
+            <span>
+              Sua mensalidade do clube venceu em {emAtraso}. Para voltar a agendar, pague a mensalidade na sua área
+              (botão Pagar) ou fale com a barbearia.{" "}
+              <a href="/cliente" className="font-semibold text-white underline underline-offset-4">Ir para minha área</a>
+            </span>
+          </div>
+        ) : !settings.acceptingBookings && !daCasa ? (
           <div className="flex items-start gap-3 rounded-2xl border border-amber-400/30 bg-amber-400/10 px-4 py-4 text-sm text-amber-200">
             <Ban className="mt-0.5 h-5 w-5 flex-none" />
             <span>

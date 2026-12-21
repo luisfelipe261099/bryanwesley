@@ -313,6 +313,23 @@ async function coberturaDoPlano(
   return { cobertos: new Set(), usaExtra: false, descontoPct: pctMensalista, doPlano };
 }
 
+/**
+ * O membro está com a mensalidade vencida e sem plano em dia? Devolve a data
+ * do vencimento (dd/mm) ou null. Plano cancelado pelo próprio cliente não
+ * conta: ele saiu do clube, não está devendo.
+ */
+export async function mensalidadeEmAtraso(userId: number): Promise<string | null> {
+  const subs = await db.query.subscriptions.findMany({ where: eq(subscriptions.userId, userId) });
+  const agora = Date.now();
+  if (subs.some((s) => s.status === "ATIVA" && s.renewsAt.getTime() > agora)) return null;
+  const devendo = subs.find(
+    (s) => s.status === "INADIMPLENTE" || (s.status === "ATIVA" && !s.canceledAt && s.renewsAt.getTime() <= agora)
+  );
+  if (!devendo) return null;
+  const { dateKey } = utcToShopParts(devendo.renewsAt);
+  return `${dateKey.slice(8, 10)}/${dateKey.slice(5, 7)}`;
+}
+
 /** Preço com o desconto de mensalista (arredondado ao centavo). */
 export function comDesconto(precoCents: number, pct: number) {
   return pct > 0 ? Math.round((precoCents * (100 - pct)) / 100) : precoCents;
@@ -427,6 +444,18 @@ export async function createBooking(input: CreateBookingInput) {
         ),
       })
     : undefined;
+
+  // Pedido do Bryan: mensalista com a mensalidade em atraso não agenda pelo
+  // site (nem como avulso) até pagar. A equipe ainda pode encaixar no
+  // balcão, e remarcar um horário que já existia continua valendo.
+  if (!subscription && ownerId && input.publicRequest && !input.fromRecurring && !input.ignoreAppointmentId) {
+    const atrasada = await mensalidadeEmAtraso(ownerId);
+    if (atrasada) {
+      throw new BookingError(
+        `Sua mensalidade do clube venceu em ${atrasada}. Pague pelo app (na sua área, em "Pagar") para voltar a agendar, ou fale com a barbearia.`
+      );
+    }
+  }
 
   // Pedido do Bryan: mensalista não marca à noite de jeito nenhum (nem
   // pagando). Vale para o que o próprio cliente marca ou remarca pelo site;

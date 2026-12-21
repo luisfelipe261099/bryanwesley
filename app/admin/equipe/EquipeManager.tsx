@@ -48,7 +48,13 @@ type BarberRow = {
 };
 
 function hhmm(m: number) {
+  // 24:00 (fim do dia) aparece como 00:00, que é o que o campo de hora aceita.
+  if (m >= 1440) return "00:00";
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+}
+/** Fechamento: "00:00" é meia-noite do fim do dia (24:00), não o começo. */
+function toMinFim(v: string) {
+  return v === "00:00" ? 1440 : toMin(v);
 }
 function toMin(v: string) {
   const [h, m] = v.split(":").map(Number);
@@ -454,7 +460,7 @@ function BarberHours({
         barberId,
         weekday,
         openMinute: clear || folga ? null : toMin(open),
-        closeMinute: clear || folga ? null : toMin(close),
+        closeMinute: clear || folga ? null : toMinFim(close),
         folga,
       });
       setMsg(notify(res, "Salvo."));

@@ -77,8 +77,10 @@ export function AgendaSettings({ settings }: { settings: Settings }) {
           <TextInput
             label="Fechamento"
             type="time"
-            value={minutesToHHMM(form.closeMinute)}
-            onChange={(e) => patch({ closeMinute: hhmmToMinutes(e.target.value) })}
+            // Pedido do Bryan: aberto até meia-noite. "00:00" no fechamento
+            // é o fim do dia (24:00); antes virava 0 e o sistema recusava.
+            value={form.closeMinute >= 1440 ? "00:00" : minutesToHHMM(form.closeMinute)}
+            onChange={(e) => patch({ closeMinute: e.target.value === "00:00" ? 1440 : hhmmToMinutes(e.target.value) })}
           />
         </div>
 
