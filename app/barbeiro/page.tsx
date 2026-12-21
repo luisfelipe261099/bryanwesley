@@ -216,7 +216,7 @@ export default async function BarbeiroPanel({
         </Reveal>
 
         {/* Comissão + atendimentos */}
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
+        <div className="mt-5 grid grid-cols-1 gap-5 sm:grid-cols-2">
           <Reveal delay={0.04}>
             <div data-tour="comissao" className="glass h-full rounded-2xl p-5">
               <div className="label flex items-center gap-2 text-electric">
@@ -252,7 +252,7 @@ export default async function BarbeiroPanel({
                 Gerou {formatBRL(mes.baseCents)} em serviços em{" "}
                 {mes.atendimentos} atendimento(s).
               </p>
-              <div className="mt-4 grid gap-2.5 sm:grid-cols-2">
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div className="rounded-xl border border-emerald-400/30 bg-emerald-400/[0.07] p-3.5">
                   <span className="label flex items-center gap-1.5 text-emerald-200">
                     <Wallet className="h-3.5 w-3.5" />

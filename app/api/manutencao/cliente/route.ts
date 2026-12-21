@@ -1,7 +1,9 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
+import { appointmentCommissions, appointmentServices, appointments } from "@/db/schema";
+import { recordCommission } from "@/lib/commissions";
 
 export const dynamic = "force-dynamic";
 
@@ -55,4 +57,33 @@ export async function GET(req: Request) {
       from payments p where p.user_id in (${lista}) and p.created_at > now() - interval 50 day order by p.id`),
   ]);
   return NextResponse.json({ config, gente, assinaturas, cobre, atendimentos, itens, pagamentos });
+}
+
+/**
+ * { acao: "acertar-preco", code, precoCents }: corrige o valor de um
+ * atendimento de um serviço só (ex.: desconto aplicado em dobro) e, se ele
+ * já foi finalizado, refaz a comissão com o valor certo.
+ */
+export async function POST(req: Request) {
+  if (!autorizado(req)) return NextResponse.json({ error: "não encontrado" }, { status: 404 });
+  const body = (await req.json().catch(() => ({}))) as { acao?: string; code?: string; precoCents?: number };
+  if (body.acao !== "acertar-preco" || !body.code || !Number.isInteger(body.precoCents) || body.precoCents! <= 0) {
+    return NextResponse.json({ error: "pedido inválido" }, { status: 400 });
+  }
+  const appt = await db.query.appointments.findFirst({ where: eq(appointments.code, body.code) });
+  if (!appt) return NextResponse.json({ error: "atendimento não encontrado" }, { status: 404 });
+  const itens = await db.select().from(appointmentServices).where(eq(appointmentServices.appointmentId, appt.id));
+  const comServico = itens.filter((i) => i.serviceId !== null);
+  if (comServico.length !== 1 || itens.length !== 1) {
+    return NextResponse.json({ error: "só para atendimento de um serviço, sem ajustes" }, { status: 400 });
+  }
+  const antes = { total: appt.totalCents, item: comServico[0].priceCents };
+  await db.update(appointmentServices).set({ priceCents: body.precoCents! }).where(eq(appointmentServices.id, comServico[0].id));
+  await db.update(appointments).set({ totalCents: body.precoCents! }).where(and(eq(appointments.id, appt.id)));
+  let comissao = null;
+  if (appt.status === "CONCLUIDO") {
+    await db.delete(appointmentCommissions).where(eq(appointmentCommissions.appointmentId, appt.id));
+    comissao = await recordCommission(appt.id);
+  }
+  return NextResponse.json({ ok: true, code: appt.code, antes, depois: body.precoCents, comissao });
 }
