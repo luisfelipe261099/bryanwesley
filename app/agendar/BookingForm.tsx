@@ -54,12 +54,16 @@ export function BookingForm({
   noiteMensalista = null,
   hoje = null,
   descontoMensalista = 0,
-  renovaEm = null,
+  cicloDoDia = {},
+  renovaPorCiclo = {},
 }: {
+  /** Dia da agenda → período do plano (primeiro dia do período). */
+  cicloDoDia?: Record<string, string>;
+  /** Período → quando os atendimentos renovam ("11 de janeiro"). */
+  renovaPorCiclo?: Record<string, string>;
   /** Desconto (%) do mensalista no avulso depois dos atendimentos do mês. */
   descontoMensalista?: number;
-  /** "1º de janeiro": quando os atendimentos do plano voltam. */
-  renovaEm?: string | null;
+
   /** Dia de hoje na barbearia: para outro dia, o cliente paga antes. */
   hoje?: string | null;
   /** Minuto do dia a partir do qual o plano não cobre (mensalista à noite). */
@@ -148,7 +152,10 @@ export function BookingForm({
   // O plano cobre o serviço — e ainda tem cota no mês do dia escolhido?
   // Limite de atendimentos do mês do plano: acabou e sem extras, sai avulso.
   const limite = plan?.monthlyLimit ?? null;
-  const feitosNoMes = atendimentosPorMes[(dateKey ?? "").slice(0, 7)] ?? 0;
+  // Período do plano do dia escolhido (pago dia 11: de 11 a 11).
+  const ciclo = (dateKey && cicloDoDia[dateKey]) || (dateKey ?? "").slice(0, 7);
+  const renovaEm = renovaPorCiclo[ciclo] ?? null;
+  const feitosNoMes = atendimentosPorMes[ciclo] ?? 0;
   const estourouLimite = isSub && !outroFone && limite !== null && feitosNoMes >= limite;
   const semExtras = estourouLimite && extrasSaldo <= 0;
   // À noite o plano não cobre: mensalista corta de noite só avulso.
@@ -161,7 +168,7 @@ export function BookingForm({
     const c = plan?.covers.find((x) => x.id === id);
     if (!c) return false;
     if (c.quota === null) return true;
-    const usados = usoPorMes[(dateKey ?? "").slice(0, 7)]?.[id] ?? 0;
+    const usados = usoPorMes[ciclo]?.[id] ?? 0;
     return usados < c.quota;
   };
   // Total do que será cobrado: o que o plano cobre não entra. Antes o
@@ -784,13 +791,13 @@ export function BookingForm({
             {!deNoite && estourouLimite && chosen.some((s) => plan?.covers.some((c) => c.id === s.id)) && (
               <p className="mt-2 text-xs text-amber-200">
                 {semExtras
-                  ? `Você já usou os ${limite} atendimentos do plano deste mês${renovaEm && (dateKey ?? "").slice(0, 7) === (hoje ?? "").slice(0, 7) ? ` (renovam em ${renovaEm})` : ""}: este sai como avulso${descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.`
-                  : `Você já usou os ${limite} atendimentos do plano neste mês: este usa 1 dos seus ${extrasSaldo} atendimentos extras.`}
+                  ? `Você já usou os ${limite} atendimentos do plano deste período${renovaEm ? ` (renovam em ${renovaEm})` : ""}: este sai como avulso${descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.`
+                  : `Você já usou os ${limite} atendimentos do plano neste período: este usa 1 dos seus ${extrasSaldo} atendimentos extras.`}
               </p>
             )}
             {!semExtras && !deNoite && foraDaCota.length > 0 && (
               <p className="mt-2 text-xs text-amber-200">
-                {foraDaCota.map((s) => s.name).join(", ")}: a cota do seu plano neste mês já foi usada — sai como avulso{descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.
+                {foraDaCota.map((s) => s.name).join(", ")}: a cota do seu plano neste período já foi usada — sai como avulso{descontoMensalista > 0 ? `, com ${descontoMensalista}% de desconto de mensalista` : ""}.
               </p>
             )}
           </div>

@@ -34,7 +34,7 @@ import {
 } from "@/lib/queries";
 import { formatBRL, formatDuration } from "@/lib/money";
 import { formatShopTime, utcToShopParts, labelFullDate, shopToday } from "@/lib/time";
-import { atendimentosDoPlanoNoMes, saldoDeExtras } from "@/lib/appointments";
+import { atendimentosDoPlanoNoMes, cicloDoPlano, saldoDeExtras } from "@/lib/appointments";
 import { CancelButton, EmptyState, ChangePassword } from "./MeusHorarios";
 import { Remarcar } from "./Remarcar";
 import { PagarPlano, CancelarPlano, ManterPlano } from "./MinhaAssinatura";
@@ -169,7 +169,10 @@ export default async function ClienteDashboard({
     : [0, 0];
   const planoVencido = !subscription ? vencida[0] : undefined;
   const MESES_RENOVA = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-  const renovacaoDoMes = `1º de ${MESES_RENOVA[Number(shopToday().slice(5, 7)) % 12]}`;
+  // Os atendimentos renovam no dia do pagamento do plano (pago dia 11,
+  // renova dia 11), a mesma data do vencimento da mensalidade.
+  const fimDoCiclo = plan ? (await cicloDoPlano(session.id, shopToday())).fimKey : shopToday();
+  const renovacaoDoMes = `${Number(fimDoCiclo.slice(8, 10))} de ${MESES_RENOVA[Number(fimDoCiclo.slice(5, 7)) - 1]}`;
   const descontoMensalista = plan ? (await getSettings()).memberExtraDiscountPct ?? 0 : 0;
 
   return (
@@ -382,7 +385,7 @@ export default async function ClienteDashboard({
                   {limiteDoPlano !== null && (
                     <div className="relative mt-5">
                       <div className="flex items-center justify-between text-sm">
-                        <span className="text-steel-300">Atendimentos do plano neste mês</span>
+                        <span className="text-steel-300">Atendimentos do plano até {renovacaoDoMes}</span>
                         <span className="font-medium text-white">
                           {Math.min(usadosDoPlano, limiteDoPlano)} de {limiteDoPlano}
                         </span>

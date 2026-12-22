@@ -145,7 +145,47 @@ function limitesDoMes(dateKey: string) {
   const [y, m] = dateKey.split("-").map(Number);
   const inicio = shopTimeToUtc(y, m, 1, 0);
   const proximo = m === 12 ? shopTimeToUtc(y + 1, 1, 1, 0) : shopTimeToUtc(y, m + 1, 1, 0);
-  return { inicio, fim: proximo };
+  const fimKey = m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, "0")}-01`;
+  return { inicio, fim: proximo, inicioKey: `${y}-${String(m).padStart(2, "0")}-01`, fimKey };
+}
+
+/**
+ * Pedido do Bryan: os atendimentos do plano contam pelo período pago, não
+ * pelo mês do calendário. Pagou dia 11, vale de 11 a 11 do mês seguinte.
+ * `ancoraKey` é o dia do vencimento do plano; o ciclo que contém `dateKey`
+ * vai do vencimento anterior (incluído) ao seguinte (excluído). Mês curto:
+ * dia 31 vira o último dia do mês.
+ */
+export function cicloPorAncora(ancoraKey: string, dateKey: string) {
+  const dia = Number(ancoraKey.slice(8, 10));
+  const noMes = (y: number, m: number) => {
+    while (m > 12) { m -= 12; y++; }
+    while (m < 1) { m += 12; y--; }
+    const ultimo = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return `${y}-${String(m).padStart(2, "0")}-${String(Math.min(dia, ultimo)).padStart(2, "0")}`;
+  };
+  const [y, m] = dateKey.split("-").map(Number);
+  let inicioKey = noMes(y, m);
+  let fimKey = noMes(y, m + 1);
+  if (dateKey < inicioKey) {
+    fimKey = inicioKey;
+    inicioKey = noMes(y, m - 1);
+  }
+  const em = (k: string) => {
+    const [a, b, c] = k.split("-").map(Number);
+    return shopTimeToUtc(a, b, c, 0);
+  };
+  return { inicio: em(inicioKey), fim: em(fimKey), inicioKey, fimKey };
+}
+
+/** O período do plano que contém o dia (sem plano em aberto, o mês do calendário). */
+export async function cicloDoPlano(userId: number, dateKey: string) {
+  const sub = await db.query.subscriptions.findFirst({
+    where: and(eq(subscriptions.userId, userId), inArray(subscriptions.status, ["ATIVA", "INADIMPLENTE"])),
+    orderBy: (s, { desc }) => [desc(s.startedAt)],
+  });
+  if (!sub) return limitesDoMes(dateKey);
+  return cicloPorAncora(utcToShopParts(sub.renewsAt).dateKey, dateKey);
 }
 
 /**
@@ -161,7 +201,7 @@ export async function usoDoPlanoNoMes(
 ) {
   const out = new Map<number, number>();
   if (serviceIds.length === 0) return out;
-  const { inicio, fim } = limitesDoMes(dateKey);
+  const { inicio, fim } = await cicloDoPlano(userId, dateKey);
   const rows = await db
     .select({ serviceId: appointmentServices.serviceId, n: rawSql<number>`count(*)` })
     .from(appointmentServices)
@@ -188,7 +228,7 @@ export async function usoDoPlanoNoMes(
  * Corte e barba na mesma visita contam uma vez.
  */
 export async function atendimentosDoPlanoNoMes(userId: number, dateKey: string, ignorar: number[] = []) {
-  const { inicio, fim } = limitesDoMes(dateKey);
+  const { inicio, fim } = await cicloDoPlano(userId, dateKey);
   const [r] = await db
     .select({ n: rawSql<number>`count(distinct ${appointments.id})` })
     .from(appointments)
@@ -224,7 +264,7 @@ export async function devolverExtraDoMes(userId: number, dateKey: string) {
     const plano = await db.query.plans.findFirst({ columns: { monthlyLimit: true }, where: eq(plans.id, sub.planId) });
     if (plano?.monthlyLimit == null) return;
     if ((await atendimentosDoPlanoNoMes(userId, dateKey)) >= plano.monthlyLimit) return;
-    const { inicio, fim } = limitesDoMes(dateKey);
+    const { inicio, fim } = await cicloDoPlano(userId, dateKey);
     const [comExtra] = await db
       .select({ id: appointments.id })
       .from(appointments)

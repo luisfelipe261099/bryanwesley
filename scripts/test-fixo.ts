@@ -136,9 +136,18 @@ async function main() {
       const depois = (
         await db.select().from(appointments).where(eq(appointments.recurringSlotId, slot.id))
       ).length;
+      // A semana cancelada não volta. Outra semana do mesmo período, que
+      // estava de fora por causa do limite, pode entrar no lugar dela.
+      const recriada = await db.query.appointments.findFirst({
+        where: and(
+          eq(appointments.recurringSlotId, slot.id),
+          eq(appointments.startsAt, ocor[0].startsAt),
+          eq(appointments.status, "CONFIRMADO")
+        ),
+      });
       ok(
         "materializar de novo não recria a cancelada",
-        rel.criados === 0 && depois === antes,
+        !recriada && depois - antes === rel.criados && rel.criados <= 1,
         `criados=${rel.criados} ${antes}->${depois}`
       );
       const mesma = await db.query.appointments.findFirst({

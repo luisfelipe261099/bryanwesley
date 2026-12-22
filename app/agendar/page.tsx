@@ -12,11 +12,11 @@ import { getSettings, listOpenDays } from "@/lib/schedule";
 import { listServices, listPlans, listTeam, activeSubscription } from "@/lib/queries";
 import { mensalidadeEmAtraso } from "@/lib/appointments";
 import { getSession } from "@/lib/auth";
-import { atendimentosDoPlanoNoMes, saldoDeExtras, usoDoPlanoNoMes } from "@/lib/appointments";
+import { atendimentosDoPlanoNoMes, cicloPorAncora, saldoDeExtras, usoDoPlanoNoMes } from "@/lib/appointments";
 import { formatPhone, normalizePhone } from "@/lib/phone";
 import { BookingForm } from "./BookingForm";
 import { isCobrancaOnline } from "@/lib/payments";
-import { shopToday } from "@/lib/time";
+import { shopToday, utcToShopParts } from "@/lib/time";
 
 // A agenda muda a todo instante — nada de cache.
 export const dynamic = "force-dynamic";
@@ -63,17 +63,26 @@ export default async function Agendar({
 
   // Cota do plano (ex.: Silver, 2 cortes/mês): quanto já foi usado em cada
   // mês da janela, para a tela não prometer "Incluso" além da cota.
+  // Pedido do Bryan: o período conta do dia do pagamento (11 a 11), não do
+  // mês do calendário. As chaves são o primeiro dia de cada período.
   const usoPorMes: Record<string, Record<number, number>> = {};
-  // Limite de atendimentos do mês do plano e os extras liberados.
+  // Limite de atendimentos do período do plano e os extras liberados.
   const atendimentosPorMes: Record<string, number> = {};
+  // Dia da agenda → período a que pertence, e quando cada período renova.
+  const cicloDoDia: Record<string, string> = {};
+  const renovaPorCiclo: Record<string, string> = {};
   let extrasSaldo = 0;
-  if (plan && session) {
+  if (plan && session && subscription) {
     const comCota = plan.covers.filter((c) => c.quota !== null).map((c) => c.id);
-    const meses = Array.from(new Set(days.map((d) => d.dateKey.slice(0, 7))));
-    for (const mes of meses) {
-      const uso = await usoDoPlanoNoMes(session.id, `${mes}-01`, comCota);
-      usoPorMes[mes] = Object.fromEntries(uso);
-      atendimentosPorMes[mes] = await atendimentosDoPlanoNoMes(session.id, `${mes}-01`);
+    const ancora = utcToShopParts(subscription.renewsAt).dateKey;
+    for (const d of days) {
+      const c = cicloPorAncora(ancora, d.dateKey);
+      cicloDoDia[d.dateKey] = c.inicioKey;
+      if (renovaPorCiclo[c.inicioKey]) continue;
+      renovaPorCiclo[c.inicioKey] = rotuloDia(c.fimKey);
+      const uso = await usoDoPlanoNoMes(session.id, d.dateKey, comCota);
+      usoPorMes[c.inicioKey] = Object.fromEntries(uso);
+      atendimentosPorMes[c.inicioKey] = await atendimentosDoPlanoNoMes(session.id, d.dateKey);
     }
     extrasSaldo = await saldoDeExtras(session.id);
   }
@@ -178,7 +187,8 @@ export default async function Agendar({
             cobrancaOnline={isCobrancaOnline()}
             noiteMensalista={settings.memberNightFrom ?? null}
             descontoMensalista={settings.memberExtraDiscountPct ?? 0}
-            renovaEm={renovaEm()}
+            cicloDoDia={cicloDoDia}
+            renovaPorCiclo={renovaPorCiclo}
           />
         )}
       </main>
@@ -188,11 +198,10 @@ export default async function Agendar({
   );
 }
 
-/** "1º de janeiro": quando os atendimentos do mês do plano voltam. */
-function renovaEm() {
+/** "11 de janeiro" de um dia "AAAA-MM-DD". */
+function rotuloDia(dateKey: string) {
   const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
-  const mes = Number(shopToday().slice(5, 7));
-  return `1º de ${MESES[mes % 12]}`;
+  return `${Number(dateKey.slice(8, 10))} de ${MESES[Number(dateKey.slice(5, 7)) - 1]}`;
 }
 
 /** Para onde o "voltar" leva: a casa de quem está logado. Mandar o

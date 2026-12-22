@@ -634,11 +634,11 @@ function LinhaAssinante({
                     ? "bg-amber-400/15 text-amber-200"
                     : "bg-white/8 text-steel-200"
                 }`}
-                title="Atendimentos do plano neste mês"
+                title="Atendimentos do plano no período pago (do vencimento ao próximo)"
               >
                 {assinante.limiteMensal !== null
-                  ? `${Math.min(assinante.usadosNoMes, assinante.limiteMensal)} de ${assinante.limiteMensal} no mês`
-                  : `${assinante.usadosNoMes} no mês`}
+                  ? `${Math.min(assinante.usadosNoMes, assinante.limiteMensal)} de ${assinante.limiteMensal} no período`
+                  : `${assinante.usadosNoMes} no período`}
               </span>
             )}
             {assinante.cartaoAutomatico && (

@@ -9,7 +9,7 @@ import {
   atendimentosDoPlanoNoMes, createBooking, rescheduleBooking, saldoDeExtras, transitionAppointment,
 } from "../lib/appointments";
 import { getAvailability, getSettings } from "../lib/schedule";
-import { addDays, shopToday, weekdayOf } from "../lib/time";
+import { addDays, shopTimeToUtc, shopToday, weekdayOf } from "../lib/time";
 import { eq, inArray, like } from "drizzle-orm";
 
 let p = 0, f = 0;
@@ -68,7 +68,11 @@ async function main() {
   try {
     await db.insert(users).values({ name: "Teste Limite", phone: FONE, role: "CLIENT" });
     const u = (await db.select().from(users).where(eq(users.phone, FONE)))[0];
-    await db.insert(subscriptions).values({ userId: u.id, planId: gold.id, cycle: "MENSAL", status: "ATIVA", renewsAt: new Date(Date.now() + 90 * 86400_000) });
+    // Vence num dia 1º: aí o período pago coincide com o mês do calendário,
+    // que é o que este teste usa (o período por dia de pagamento tem o
+    // teste próprio, test-ciclo-plano).
+    const [ry, rm] = addDays(shopToday(), 90).split("-").map(Number);
+    await db.insert(subscriptions).values({ userId: u.id, planId: gold.id, cycle: "MENSAL", status: "ATIVA", renewsAt: shopTimeToUtc(ry, rm, 1, 0) });
 
     console.log("1. Limite do mês (2 para o teste)");
     const a1 = await marcar([corte.id, barba.id]);
