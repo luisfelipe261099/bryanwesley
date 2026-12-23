@@ -285,6 +285,86 @@ export async function devolverExtraDoMes(userId: number, dateKey: string) {
   }
 }
 
+/**
+ * Abriu vaga no plano (horário cancelado, remarcado ou fixo desligado): os
+ * horários em aberto que tinham saído avulsos porque o limite estava cheio
+ * passam a sair pelo plano. O preço era decidido só na hora de marcar:
+ * quem tinha o dia 24 reservado, marcou o 23 (cobrado, era o 5º) e depois
+ * cancelou o 24 seguia devendo o 23, com vaga sobrando no plano.
+ *
+ * Usa a mesma regra de quem agenda (cota, limite, noite). Não gasta extra
+ * sozinho e não mexe no que já foi pago nem no que tem desconto ou venda
+ * lançados no balcão.
+ */
+export async function recobrirPeloPlano(userId: number) {
+  try {
+    const sub = await db.query.subscriptions.findFirst({
+      where: and(eq(subscriptions.userId, userId), eq(subscriptions.status, "ATIVA"), gt(subscriptions.renewsAt, new Date())),
+    });
+    if (!sub) return;
+    const { year, month, day } = parseDateKey(shopToday());
+    const abertos = await db
+      .select({ id: appointments.id })
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.clientUserId, userId),
+          eq(appointments.kind, "AVULSO"),
+          gt(appointments.totalCents, 0),
+          inArray(appointments.status, ["PENDENTE", "CONFIRMADO", "EM_ANDAMENTO"]),
+          gte(appointments.startsAt, shopTimeToUtc(year, month, day, 0))
+        )
+      )
+      .orderBy(appointments.startsAt);
+
+    for (const { id } of abertos) {
+      const itens = await db.select().from(appointmentServices).where(eq(appointmentServices.appointmentId, id));
+      const ids = itens.map((i) => i.serviceId).filter((x): x is number => x !== null);
+      if (ids.length === 0 || ids.length !== itens.length) continue;
+      const appt = await db.query.appointments.findFirst({ where: eq(appointments.id, id) });
+      if (!appt) continue;
+      const partes = utcToShopParts(appt.startsAt);
+      const cobertura = () => coberturaDoPlano(userId, sub.planId, partes.dateKey, ids, [id], partes.minutesOfDay);
+      const cobre = (c: Awaited<ReturnType<typeof cobertura>>) =>
+        !c.usaExtra && itens.some((i) => i.priceCents > 0 && c.cobertos.has(i.serviceId!));
+      if (!cobre(await cobertura())) continue;
+
+      // A fatura aberta cobraria o valor antigo: sai antes. Já paga, ou que
+      // não deu para cancelar: o horário fica como está.
+      await cancelarCobrancasDoAgendamento(id);
+      const viva = await db.query.payments.findFirst({
+        where: and(eq(payments.appointmentId, id), inArray(payments.status, ["PAGO", "PENDENTE"])),
+      });
+      if (viva) continue;
+
+      await db.transaction(async (tx) => {
+        // A mesma trava de quem agenda: duas marcações não levam a mesma vaga.
+        await tx.execute(rawSql`SELECT id FROM users WHERE id = ${userId} FOR UPDATE`);
+        const c = await cobertura();
+        if (!cobre(c)) return;
+        const novos = itens.map((i) => ({ ...i, priceCents: c.cobertos.has(i.serviceId!) ? 0 : i.priceCents }));
+        const tudo = novos.every((i) => c.cobertos.has(i.serviceId!));
+        const [upd] = await tx
+          .update(appointments)
+          .set({
+            totalCents: novos.reduce((t, i) => t + i.priceCents, 0),
+            kind: tudo ? "ASSINANTE" : "AVULSO",
+            subscriptionId: tudo ? sub.id : null,
+            ...(tudo ? { paymentMethod: null } : {}),
+          })
+          // Finalizado, cancelado ou com o valor mexido neste meio-tempo: não toca.
+          .where(and(eq(appointments.id, id), eq(appointments.status, appt.status), eq(appointments.totalCents, appt.totalCents)));
+        if (upd.affectedRows === 0) return;
+        for (const i of novos) {
+          await tx.update(appointmentServices).set({ priceCents: i.priceCents }).where(eq(appointmentServices.id, i.id));
+        }
+      });
+    }
+  } catch (e) {
+    console.error("Recobrir pelo plano falhou:", e);
+  }
+}
+
 /** Atendimentos extras que ainda restam: liberados menos os já usados. */
 export async function saldoDeExtras(userId: number, ignorar: number[] = []) {
   const [u] = await db.select({ extras: users.extraVisits }).from(users).where(eq(users.id, userId));
@@ -915,6 +995,9 @@ export async function rescheduleBooking(input: {
   } catch (e) {
     console.error("Remarcação: não deu para levar o pagamento junto:", e);
   }
+  // Saiu de um período do plano para outro: a vaga que ficou pode cobrir
+  // um horário que tinha saído avulso.
+  if (appt.clientUserId) await recobrirPeloPlano(appt.clientUserId);
 
   // O link e o QR que o cliente guardou passam a abrir o horário novo:
   // apontando para o antigo, diziam "Agendamento cancelado" a quem só
@@ -1292,6 +1375,8 @@ export async function transitionAppointment(
     if (next === "CANCELADO" && updated.clientUserId && !updated.extraCredit) {
       await devolverExtraDoMes(updated.clientUserId, utcToShopParts(updated.startsAt).dateKey);
     }
+    // A vaga que abriu cobre o horário que tinha saído avulso.
+    if (next === "CANCELADO" && updated.clientUserId) await recobrirPeloPlano(updated.clientUserId);
     if (next === "CANCELADO") {
       try {
         await queueNotification({

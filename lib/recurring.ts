@@ -15,7 +15,7 @@ import {
   subscriptions,
   users,
 } from "@/db/schema";
-import { createBooking, BookingError, ForaDoPlanoError } from "./appointments";
+import { createBooking, recobrirPeloPlano, BookingError, ForaDoPlanoError } from "./appointments";
 import { cancelPendingNotifications } from "./notifications";
 import { getSettings } from "./schedule";
 import {
@@ -252,7 +252,7 @@ export async function ocorrenciasFuturas(slotIds: number[]): Promise<number[]> {
 export async function cancelFutureOccurrences(slotIds: number[]): Promise<number> {
   if (slotIds.length === 0) return 0;
   const alvo = await db
-    .select({ id: appointments.id })
+    .select({ id: appointments.id, userId: appointments.clientUserId })
     .from(appointments)
     .where(
       and(
@@ -268,5 +268,7 @@ export async function cancelFutureOccurrences(slotIds: number[]): Promise<number
     .set({ status: "CANCELADO" })
     .where(inArray(appointments.id, ids));
   for (const id of ids) await cancelPendingNotifications(id);
+  // As vagas do plano que abriram cobrem o que tinha saído avulso.
+  for (const u of new Set(alvo.map((a) => a.userId))) if (u) await recobrirPeloPlano(u);
   return ids.length;
 }

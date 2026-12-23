@@ -188,15 +188,11 @@ async function main() {
       ok("1º e 2º corte do mês saem pelo plano", gerados[0].kind === "ASSINANTE" && gerados[1].kind === "ASSINANTE");
       ok("o 3º passa da cota e sai cobrado", gerados[2].kind === "AVULSO" && gerados[2].totalCents === corte.priceCents,
         `${gerados[2].kind} ${gerados[2].totalCents}`);
-      // Cancelou um: a cota volta.
+      // Cancelou um: a cota volta e cobre o 3º, que estava sendo cobrado.
       await transitionAppointment(gerados[0].id, "CANCELADO");
-      const [{ dia: d4, livres: l4 }] = (await diasComVaga(barbeiro.id, corte.durationMin, 2, 6)).filter((d) => d.dia.slice(0, 7) === mesmoMes[0].dia.slice(0, 7)).slice(-1);
-      const quarto = await createBooking({
-        // De dia: à noite o plano do mensalista não cobre.
-        serviceIds: [corte.id], dateKey: d4, time: [...l4].reverse().find((h) => h < "17:00") ?? l4[0], barberId: barbeiro.id,
-        clientName: "ZZRev4 Membro", clientPhone: FONE(2), userId: membroId,
-      });
-      ok("cancelado não conta na cota", quarto.kind === "ASSINANTE", quarto.kind);
+      const terceiro = (await db.query.appointments.findFirst({ where: eq(appointments.id, gerados[2].id) }))!;
+      ok("cancelado não conta na cota: o 3º passa para o plano", terceiro.kind === "ASSINANTE" && terceiro.totalCents === 0,
+        `${terceiro.kind} ${terceiro.totalCents}`);
     } else {
       console.log("  – menos de 3 dias com vaga no mesmo mês, cota pulada");
     }
